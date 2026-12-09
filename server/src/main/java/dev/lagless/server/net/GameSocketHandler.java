@@ -1,0 +1,117 @@
+package dev.lagless.server.net;
+
+import dev.lagless.server.game.GameEvent;
+import dev.lagless.server.game.GameLoop;
+import dev.lagless.server.game.ServerMetrics;
+import dev.lagless.server.protocol.ClientMessage;
+import dev.lagless.server.protocol.ClientMessageParser;
+import dev.lagless.server.protocol.ProtocolException;
+import dev.lagless.server.protocol.ServerMessages;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.WebSocketFrame;
+import io.netty.handler.timeout.IdleStateEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Per-connection handler. Runs on the connection's Netty event-loop thread.
+ *
+ * <p>Its job: turn frames into validated messages, enforce rate limits, and forward game
+ * events to the {@link GameLoop} queue. It never touches game state directly, and it never
+ * waits for the game loop. Pings are answered right here, so measured RTT reflects the
+ * network, not how long a message waited for the next tick.
+ */
+public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSocketFrame> {
+    private static final Logger log = LoggerFactory.getLogger(GameSocketHandler.class);
+
+    private final GameLoop game;
+    private final ServerMetrics metrics;
+    private Session session;
+
+    public GameSocketHandler(GameLoop game, ServerMetrics metrics) {
+        this.game = game;
+        this.metrics = metrics;
+    }
+
+    @Override
+    public void handlerAdded(ChannelHandlerContext ctx) {
+        session = new Session(ctx.channel(), System.nanoTime());
+    }
+
+    @Override
+    protected void channelRead0(ChannelHandlerContext ctx, WebSocketFrame frame) {
+        metrics.messagesIn.increment();
+        if (!(frame instanceof TextWebSocketFrame text)) {
+            violation("binary frames not supported yet");
+            return;
+        }
+
+        ClientMessage msg;
+        try {
+            msg = ClientMessageParser.parse(text.text());
+        } catch (ProtocolException e) {
+            violation(e.getMessage());
+            return;
+        }
+
+        long now = System.nanoTime();
+        switch (msg) {
+            case ClientMessage.Input in -> {
+                if (!session.joined) {
+                    violation("input before join");
+                } else if (!session.inputLimiter.tryTake(now)) {
+                    metrics.inputsRateLimited.increment(); // silently drop, don't kick
+                } else {
+                    game.submit(new GameEvent.Input(session, in.cmd()));
+                }
+            }
+            case ClientMessage.Ping p -> {
+                if (session.controlLimiter.tryTake(now)) {
+                    session.send(ServerMessages.pong(p.clientTime()), false);
+                }
+            }
+            case ClientMessage.Join j -> {
+                if (!session.controlLimiter.tryTake(now)) return;
+                if (session.joined) {
+                    violation("already joined");
+                } else {
+                    session.joined = true;
+                    game.submit(new GameEvent.Join(session, j.name()));
+                }
+            }
+        }
+    }
+
+    private void violation(String reason) {
+        metrics.protocolViolations.increment();
+        session.violations++;
+        session.send(ServerMessages.error(reason), false);
+        if (session.violations >= Session.MAX_VIOLATIONS) {
+            log.warn("Disconnecting {}: too many protocol violations (last: {})", session, reason);
+            session.close();
+        }
+    }
+
+    @Override
+    public void channelInactive(ChannelHandlerContext ctx) {
+        if (session.joined) game.submit(new GameEvent.Leave(session));
+    }
+
+    @Override
+    public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
+        if (evt instanceof IdleStateEvent) {
+            log.info("Closing idle connection {}", session);
+            ctx.close();
+        } else {
+            super.userEventTriggered(ctx, evt);
+        }
+    }
+
+    @Override
+    public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+        log.warn("Error on {}: {}", session, cause.toString());
+        ctx.close();
+    }
+}
