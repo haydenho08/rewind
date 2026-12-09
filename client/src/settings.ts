@@ -12,6 +12,8 @@ export type NetcodeSettings = PredictionSettings & {
   showServerGhost: boolean;
   /** Send the render tick with each shot so the server rewinds targets to what we saw (Stage 4). */
   lagCompensation: boolean;
+  /** Repeat the last 3 commands in every input message, so a lost message costs nothing. */
+  inputRedundancy: boolean;
   /** After each hit, draw what we saw vs the server's rewound hitbox vs where the victim really was. */
   showHitboxes: boolean;
 };
@@ -25,6 +27,7 @@ const DEFAULTS: NetcodeSettings = {
   interpDelayMs: 100,
   showServerGhost: false,
   lagCompensation: true,
+  inputRedundancy: true,
   showHitboxes: true,
 };
 

@@ -60,6 +60,7 @@ export function mountNetcodePanel(root: HTMLElement, settings: NetcodeSettings, 
     { key: "interpolation", label: "Entity interpolation", hint: "draw others in the past, blended" },
     { key: "extrapolation", label: "Extrapolate when starved", hint: "guess ahead ≤100 ms if snapshots run out", requires: "interpolation" },
     { key: "showServerGhost", label: "Show server ghosts", hint: "outlines = latest raw snapshot positions" },
+    { key: "inputRedundancy", label: "Input redundancy", hint: "resend the last 3 commands with each input" },
     { key: "lagCompensation", label: "Lag compensation", hint: "server rewinds targets to what you saw" },
     { key: "showHitboxes", label: "Show hit judgement", hint: "red = you saw, blue = server rewound, grey = real" },
   ];

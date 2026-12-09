@@ -1,6 +1,6 @@
 import "./style.css";
 import { Connection } from "./net/connection";
-import type { InputMsg, PlayerSnap, ServerMsg, ShotSnap, StatsMsg, WelcomeMsg } from "./net/protocol";
+import type { PlayerSnap, ServerMsg, ShotSnap, StatsMsg, WelcomeMsg, WireCmd } from "./net/protocol";
 import { KeyboardInput, MouseInput } from "./input";
 import { Predictor } from "./prediction";
 import { TICK_MS, ServerClock } from "./interp/clock";
@@ -28,6 +28,8 @@ const TRACER_MS = 150;
 const HITBOX_MS = 1500;
 /** The overlay's averages cover the last this-many values. */
 const STATS_WINDOW = 50;
+/** Recent commands repeated in each input message (input redundancy). */
+const REDUNDANT_CMDS = 3;
 
 /** What our screen showed when we fired one of our shots, kept until the server judges it. */
 type MyShot = { seen: Map<number, Vec>; clientHit: number | null };
@@ -67,6 +69,8 @@ class GameClient {
   private lastTick = -1;
   private staleSnapshots = 0;
   private seq = 0;
+  /** The last few commands sent, oldest first, repeated in the next messages. */
+  private recentCmds: WireCmd[] = [];
   private rttMs: number | null = null;
   private serverStats: StatsMsg | null = null;
   private lastError = "";
@@ -263,17 +267,21 @@ class GameClient {
     }
 
     const cmd = { seq: ++this.seq, keys };
-    const msg: InputMsg = { t: "input", ...cmd };
+    const wire: WireCmd = { ...cmd };
     if (firing) {
       // The server moves us by this command first, then fires from there: aim from the same spot.
       const from = step(pos.x, pos.y, keys, DT);
       const aim = Math.atan2(aimAt.y - from.y, aimAt.x - from.x);
-      msg.aim = aim;
+      wire.aim = aim;
       // Lag compensation: tell the server which moment we were looking at.
-      if (this.settings.lagCompensation) msg.view = Math.max(0, this.viewTick());
+      if (this.settings.lagCompensation) wire.view = Math.max(0, this.viewTick());
       this.onLocalShot(cmd.seq, from, aim);
     }
-    this.conn.send(msg);
+    // Input redundancy: if the message carrying a command is lost, the next one carries it
+    // again. The server keeps only seqs it hasn't seen, so repeats are harmless.
+    const backups = this.settings.inputRedundancy ? this.recentCmds : [];
+    this.conn.send({ t: "input", cmds: [...backups, wire] });
+    this.recentCmds = [...this.recentCmds, wire].slice(-REDUNDANT_CMDS);
     // Client-side prediction: don't wait for the server, apply it to ourselves now.
     this.predictor.applyLocalInput(cmd);
   }

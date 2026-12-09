@@ -35,6 +35,7 @@ function startBot(i) {
   let myId = 0;
   let latest = null; // newest snapshot: bots don't interpolate, they aim at raw positions
   let cooldown = 0;
+  let recent = []; // input redundancy: repeat the last 3 commands in each message
   ws.onopen = () => ws.send(JSON.stringify({ t: "join", name: `bot${i + 1}` }));
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -49,7 +50,9 @@ function startBot(i) {
       let next = performance.now();
       const loop = () => {
         if (ws.readyState !== WebSocket.OPEN) return;
-        ws.send(JSON.stringify({ t: "input", seq: ++seq, ...command(keysAt(step++)) }));
+        const cmd = { seq: ++seq, ...command(keysAt(step++)) };
+        ws.send(JSON.stringify({ t: "input", cmds: [...recent, cmd] }));
+        recent = [...recent, cmd].slice(-3);
         next += TICK_MS;
         setTimeout(loop, Math.max(0, next - performance.now()));
       };

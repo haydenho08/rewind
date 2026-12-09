@@ -2,8 +2,13 @@
 
 // ---- client -> server ----
 export type JoinMsg = { t: "join"; name: string };
-/** `aim` (radians) is required when keys has FIRE; `view` (render tick seen) asks for lag compensation. */
-export type InputMsg = { t: "input"; seq: number; keys: number; aim?: number; view?: number };
+/** One command. `aim` (radians) is required when keys has FIRE; `view` (render tick seen) asks for lag compensation. */
+export type WireCmd = { seq: number; keys: number; aim?: number; view?: number };
+/**
+ * Input redundancy (Valve's cl_cmdbackup): the newest command last, preceded by up to 3
+ * recent ones repeated, so a lost message is covered by the next one.
+ */
+export type InputMsg = { t: "input"; cmds: WireCmd[] };
 export type PingMsg = { t: "ping"; c: number };
 export type ClientMsg = JoinMsg | InputMsg | PingMsg;
 
