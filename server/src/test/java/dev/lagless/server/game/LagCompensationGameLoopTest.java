@@ -95,7 +95,9 @@ class LagCompensationGameLoopTest {
         assertEquals(targetAt.get(seen)[0], shot.get("hx").asDouble(), 1e-9);
         // ...while the victim, on the server, had already moved on: "shot around the corner".
         double moved = shot.get("hx").asDouble() - shot.get("nx").asDouble();
-        assertTrue(moved > 8 * STEP, "victim was hit " + moved + " units behind where they really were");
+        // Exactly the 8 steps it walked since the tick the shooter saw (the shooter, id 1, is
+        // processed before the target, id 2, within the tick, so the target hasn't moved yet).
+        assertEquals(8 * STEP, moved, 1e-9, "victim was hit " + moved + " units behind where they really were");
     }
 
     @Test

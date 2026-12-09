@@ -31,7 +31,16 @@ public final class Movement {
                 SimConfig.ARENA_WIDTH - SimConfig.PLAYER_RADIUS);
         double ny = clamp(y + dy * distance, SimConfig.PLAYER_RADIUS,
                 SimConfig.ARENA_HEIGHT - SimConfig.PLAYER_RADIUS);
-        return new double[] {nx, ny};
+        return new double[] {quantize(nx), quantize(ny)};
+    }
+
+    /**
+     * Snaps to the wire precision (1/32 unit), see {@link SimConfig#POSITION_SCALE}. Exact in
+     * both languages: multiplying by a power of two is exact, Math.round means the same in
+     * Java and JavaScript (nearest, ties towards +infinity), and dividing back is exact.
+     */
+    static double quantize(double v) {
+        return Math.round(v * SimConfig.POSITION_SCALE) / (double) SimConfig.POSITION_SCALE;
     }
 
     static double clamp(double v, double min, double max) {

@@ -139,7 +139,7 @@ describe("smoothness under jitter and loss", () => {
   function simulate(useInterpolation: boolean) {
     let seed = 7;
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
-    const speedPerTick = 220 / 30;
+    const speedPerTick = 225 / 30;
     const arrivals: { at: number; tick: number }[] = [];
     for (let t = 0; t < 600; t++) {
       if (rand() < 0.05) continue; // lost

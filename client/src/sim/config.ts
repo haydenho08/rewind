@@ -6,7 +6,9 @@ export const DT = 1 / TICK_RATE;
 export const ARENA_WIDTH = 1200;
 export const ARENA_HEIGHT = 800;
 export const PLAYER_RADIUS = 16;
-export const PLAYER_SPEED = 220;
+export const PLAYER_SPEED = 225;
+/** Positions are multiples of 1/POSITION_SCALE units (see SimConfig.POSITION_SCALE). */
+export const POSITION_SCALE = 32;
 
 export const Keys = {
   UP: 1,

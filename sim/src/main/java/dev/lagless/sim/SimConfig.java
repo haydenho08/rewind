@@ -20,8 +20,20 @@ public final class SimConfig {
 
     public static final double PLAYER_RADIUS = 16;
 
-    /** Movement speed in world units per second. */
-    public static final double PLAYER_SPEED = 220;
+    /**
+     * Movement speed in world units per second. 225 makes one straight step exactly 7.5 units,
+     * which is representable at {@link #POSITION_SCALE} (7.5 = 240/32).
+     */
+    public static final double PLAYER_SPEED = 225;
+
+    /**
+     * Positions are snapped to multiples of 1/POSITION_SCALE units (Stage 5). The binary
+     * protocol sends x and y as 16-bit integers (x * 32 fits: 1184 * 32 = 37888 < 65535), and
+     * because the SIMULATION itself works at this precision, the client receives exactly the
+     * state the server has. Quantizing only on the wire would break prediction: the client's
+     * replay would start from a rounded position and never match the server bit for bit.
+     */
+    public static final int POSITION_SCALE = 32;
 
     public static final int MAX_NAME_LENGTH = 16;
 

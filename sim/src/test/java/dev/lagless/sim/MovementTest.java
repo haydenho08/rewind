@@ -32,7 +32,9 @@ class MovementTest {
     void diagonalIsNotFasterThanStraight() {
         double[] p = Movement.step(500, 400, Keys.UP | Keys.RIGHT, SimConfig.DT);
         double dist = Math.hypot(p[0] - 500, p[1] - 400);
-        assertEquals(STEP, dist, EPS);
+        // Each axis is snapped to 1/32 unit, so the length can be off by at most half a
+        // quantum per axis: about 0.02 units, not the 41% a missing 1/sqrt(2) would add.
+        assertEquals(STEP, dist, Math.sqrt(2) / (2.0 * SimConfig.POSITION_SCALE));
     }
 
     @Test
@@ -43,6 +45,22 @@ class MovementTest {
         double maxY = SimConfig.ARENA_HEIGHT - r;
         assertArrayEquals(new double[] {maxX, maxY},
                 Movement.step(maxX - 1, maxY - 1, Keys.DOWN | Keys.RIGHT, SimConfig.DT), EPS);
+    }
+
+    @Test
+    void positionsAreAlwaysMultiplesOfTheWirePrecision() {
+        double x = 300.1;
+        double y = 300.7;
+        int[] pattern = {Keys.UP | Keys.RIGHT, Keys.RIGHT, Keys.DOWN | Keys.LEFT, 0};
+        for (int i = 0; i < 200; i++) {
+            double[] p = Movement.step(x, y, pattern[i % pattern.length], SimConfig.DT);
+            x = p[0];
+            y = p[1];
+            double sx = x * SimConfig.POSITION_SCALE;
+            double sy = y * SimConfig.POSITION_SCALE;
+            assertEquals(Math.rint(sx), sx, "x = " + x + " is not a multiple of 1/32");
+            assertEquals(Math.rint(sy), sy);
+        }
     }
 
     @Test

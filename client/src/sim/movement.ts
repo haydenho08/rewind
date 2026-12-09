@@ -1,4 +1,4 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, Keys, PLAYER_RADIUS, PLAYER_SPEED } from "./config";
+import { ARENA_HEIGHT, ARENA_WIDTH, Keys, PLAYER_RADIUS, PLAYER_SPEED, POSITION_SCALE } from "./config";
 
 /**
  * TypeScript port of sim/src/main/java/dev/lagless/sim/Movement.java.
@@ -23,10 +23,14 @@ export function step(x: number, y: number, keys: number, dt: number): Vec {
   const scale = dx !== 0 && dy !== 0 ? DIAGONAL : 1.0;
   const distance = PLAYER_SPEED * dt * scale;
 
-  return {
-    x: clamp(x + dx * distance, PLAYER_RADIUS, ARENA_WIDTH - PLAYER_RADIUS),
-    y: clamp(y + dy * distance, PLAYER_RADIUS, ARENA_HEIGHT - PLAYER_RADIUS),
-  };
+  const nx = clamp(x + dx * distance, PLAYER_RADIUS, ARENA_WIDTH - PLAYER_RADIUS);
+  const ny = clamp(y + dy * distance, PLAYER_RADIUS, ARENA_HEIGHT - PLAYER_RADIUS);
+  return { x: quantize(nx), y: quantize(ny) };
+}
+
+/** Snaps to the wire precision (1/32 unit). Same operations as Movement.quantize in Java. */
+export function quantize(v: number): number {
+  return Math.round(v * POSITION_SCALE) / POSITION_SCALE;
 }
 
 function clamp(v: number, min: number, max: number): number {
