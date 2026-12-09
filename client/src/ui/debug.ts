@@ -1,4 +1,5 @@
 import { PRESETS, type NetConditions, type NetworkSimulator } from "../net/netsim";
+import type { NetcodeSettings } from "../settings";
 
 /** Wires the network-simulator sliders and preset buttons to the simulator. */
 export function mountNetPanel(root: HTMLElement, sim: NetworkSimulator): void {
@@ -46,6 +47,38 @@ export function mountNetPanel(root: HTMLElement, sim: NetworkSimulator): void {
       el.value.textContent = `${sim.conditions[s.key]} ${s.unit}`;
     }
   }
+  sync();
+}
+
+/** Checkboxes for the netcode techniques. Mutates `settings` in place and calls onChange. */
+export function mountNetcodePanel(root: HTMLElement, settings: NetcodeSettings, onChange: () => void): void {
+  const options: { key: keyof NetcodeSettings; label: string; hint: string }[] = [
+    { key: "prediction", label: "Client-side prediction", hint: "move your player immediately" },
+    { key: "reconciliation", label: "Server reconciliation", hint: "replay unacked inputs on each snapshot" },
+    { key: "showServerGhost", label: "Show server ghost", hint: "outline = last authoritative position" },
+  ];
+  root.innerHTML = `<h2>Netcode</h2>`;
+  const boxes: HTMLInputElement[] = [];
+  for (const o of options) {
+    const row = document.createElement("label");
+    row.className = "check";
+    row.innerHTML = `<input type="checkbox"><span><b></b><small></small></span>`;
+    row.querySelector("b")!.textContent = o.label;
+    row.querySelector("small")!.textContent = o.hint;
+    const box = row.querySelector("input")!;
+    box.checked = settings[o.key];
+    box.addEventListener("change", () => {
+      settings[o.key] = box.checked;
+      sync();
+      onChange();
+    });
+    boxes.push(box);
+    root.appendChild(row);
+  }
+  // Reconciliation only means something when prediction is on.
+  const sync = () => {
+    boxes[1]!.disabled = !settings.prediction;
+  };
   sync();
 }
 

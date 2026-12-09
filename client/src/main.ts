@@ -2,25 +2,33 @@ import "./style.css";
 import { Connection } from "./net/connection";
 import type { PlayerSnap, ServerMsg, StatsMsg, WelcomeMsg } from "./net/protocol";
 import { KeyboardInput } from "./input";
+import { Predictor } from "./prediction";
 import { Renderer } from "./render";
+import { loadSettings, saveSettings } from "./settings";
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PLAYER_SPEED, TICK_RATE } from "./sim/config";
-import { mountNetPanel, renderOverlay } from "./ui/debug";
+import type { Vec } from "./sim/movement";
+import { mountNetcodePanel, mountNetPanel, renderOverlay } from "./ui/debug";
 
 /**
- * Stage 1 client: deliberately NAIVE.
+ * The game client.
  *
- * It is a "dumb terminal": it samples the keyboard 30 times a second and sends each sample
- * as a numbered input command, and it draws exactly the last state the server sent, even
- * for the local player. Nothing is predicted or smoothed, so every keypress takes a full
- * round trip to show up and movement looks as choppy as the snapshot stream.
+ * Every 1/30 s it samples the keyboard into a numbered input command, sends it to the
+ * server, and (Stage 2) immediately applies it to its own player through the Predictor.
+ * When a snapshot arrives, the Predictor reconciles our player with the server's
+ * authoritative state. Other players are still drawn exactly as the latest snapshot says
+ * (choppy under jitter); Stage 3 adds entity interpolation for them.
  */
-class NaiveClient {
+class GameClient {
   private conn: Connection;
   private input = new KeyboardInput();
   private renderer: Renderer;
+  private settings = loadSettings();
+  private predictor = new Predictor(this.settings);
 
   private myId: number | null = null;
   private players: PlayerSnap[] = [];
+  /** Our own player's position in the latest snapshot (authoritative, but old). */
+  private myServerPos: Vec | null = null;
   private lastTick = -1;
   private staleSnapshots = 0;
   private seq = 0;
@@ -34,6 +42,7 @@ class NaiveClient {
   constructor(private name: string) {
     this.renderer = new Renderer(document.querySelector<HTMLCanvasElement>("#game")!);
     this.conn = new Connection(Connection.defaultUrl());
+    mountNetcodePanel(document.querySelector("#netcode")!, this.settings, () => saveSettings(this.settings));
     mountNetPanel(document.querySelector("#netsim")!, this.conn.sim);
 
     this.conn.onOpen = () => {
@@ -46,7 +55,7 @@ class NaiveClient {
     this.conn.onMessage = (m) => this.handle(m);
 
     // Input sampling at the tick rate: one command = one tick of held keys.
-    setInterval(() => this.sendInput(), 1000 / TICK_RATE);
+    setInterval(() => this.sampleInput(), 1000 / TICK_RATE);
     // RTT probe. Answered by the server's network thread, so it measures the network only.
     setInterval(() => this.conn.isOpen && this.conn.send({ t: "ping", c: performance.now() }), 500);
     setInterval(() => this.updateOverlay(), 250);
@@ -57,7 +66,8 @@ class NaiveClient {
 
     const frame = () => {
       this.frames++;
-      this.renderer.draw(this.players, this.myId);
+      const ghost = this.settings.showServerGhost ? this.myServerPos : null;
+      this.renderer.draw(this.players, this.myId, this.predictor.position, ghost);
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -70,7 +80,7 @@ class NaiveClient {
         this.status = "connected";
         checkConfig(m);
         break;
-      case "snapshot":
+      case "snapshot": {
         // With simulated jitter, snapshots can arrive out of order. An older snapshot than
         // the one we already drew would make players jump backwards, so we drop it.
         if (m.tick <= this.lastTick) {
@@ -79,7 +89,14 @@ class NaiveClient {
         }
         this.lastTick = m.tick;
         this.players = m.players;
+        const me = m.players.find((p) => p.id === this.myId);
+        if (me) {
+          this.myServerPos = { x: me.x, y: me.y };
+          // Server reconciliation: `me.seq` is the last of our inputs the server applied.
+          this.predictor.onServerState(this.myServerPos, me.seq);
+        }
         break;
+      }
       case "pong": {
         const sample = performance.now() - m.c;
         // Exponentially weighted moving average: steady number, still reacts within ~1 s.
@@ -96,10 +113,12 @@ class NaiveClient {
     }
   }
 
-  private sendInput(): void {
+  private sampleInput(): void {
     if (this.myId === null || !this.conn.isOpen) return;
-    this.seq++;
-    this.conn.send({ t: "input", seq: this.seq, keys: this.input.keys() });
+    const cmd = { seq: ++this.seq, keys: this.input.keys() };
+    this.conn.send({ t: "input", ...cmd });
+    // Client-side prediction: don't wait for the server, apply it to ourselves now.
+    this.predictor.applyLocalInput(cmd);
   }
 
   private updateOverlay(): void {
@@ -107,14 +126,23 @@ class NaiveClient {
     const acked = me?.seq ?? 0;
     const s = this.serverStats;
     const sim = this.conn.sim;
+    const pred = this.predictor;
+    const mode = !this.settings.prediction
+      ? "naive (server only)"
+      : this.settings.reconciliation
+        ? "prediction + reconciliation"
+        : "prediction only";
     const rows: [string, string][] = [
       ["Status", this.status],
+      ["Netcode", mode],
       ["Ping (RTT)", this.rttMs === null ? "–" : `${Math.round(this.rttMs)} ms`],
       ["Server tick rate", s ? `${s.tickRate.toFixed(1)} /s` : "–"],
       ["Server tick time", s ? `${s.tickMsAvg.toFixed(2)} avg / ${s.tickMsMax.toFixed(2)} max ms` : "–"],
       ["Msgs out / in", `${this.conn.sentRate.perSecond()} / ${this.conn.recvRate.perSecond()} per s`],
       ["Bandwidth in", `${(this.conn.bytesInPerSecond() / 1024).toFixed(1)} KB/s`],
-      ["Inputs not yet acked", `${this.seq - acked}  (sent #${this.seq}, server at #${acked})`],
+      ["Inputs not yet acked", `${pred.pendingCount}  (sent #${this.seq}, server at #${acked})`],
+      ["Prediction corrections", `${pred.corrections}  (last ${pred.lastCorrection.toFixed(2)} units)`],
+      ["Server refused inputs", s ? `${s.inputsRateLimited} rate-limited / ${s.inputsStale} stale` : "–"],
       ["Stale snapshots dropped", String(this.staleSnapshots)],
       ["Netsim dropped out / in", `${sim.droppedOut} / ${sim.droppedIn}`],
       ["Players online", s ? String(s.players) : String(this.players.length)],
@@ -145,7 +173,7 @@ form.addEventListener("submit", (e) => {
   const name = nameInput.value.trim();
   localStorage.setItem("lagless.name", name);
   form.remove();
-  const client = new NaiveClient(name);
+  const client = new GameClient(name);
   // Dev-only handle for poking at the client from the browser console (stripped in builds).
-  if (import.meta.env.DEV) (window as unknown as { lagless: NaiveClient }).lagless = client;
+  if (import.meta.env.DEV) (window as unknown as { lagless: GameClient }).lagless = client;
 });

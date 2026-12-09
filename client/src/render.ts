@@ -1,5 +1,6 @@
 import type { PlayerSnap } from "./net/protocol";
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS } from "./sim/config";
+import type { Vec } from "./sim/movement";
 
 /** Draws the arena and players. World units are scaled to fit the canvas. */
 export class Renderer {
@@ -26,7 +27,13 @@ export class Renderer {
     this.canvas.height = Math.floor(cssH * dpr);
   }
 
-  draw(players: readonly PlayerSnap[], myId: number | null): void {
+  /**
+   * @param players  latest snapshot (other players are drawn exactly as the server sent them)
+   * @param myId     our player id
+   * @param local    where to draw OUR player (the predicted position), or null to use the snapshot
+   * @param ghost    optional outline of our last authoritative server position
+   */
+  draw(players: readonly PlayerSnap[], myId: number | null, local: Vec | null, ghost: Vec | null): void {
     const { ctx, canvas } = this;
     const s = canvas.width / ARENA_WIDTH;
     ctx.setTransform(s, 0, 0, s, 0, 0);
@@ -46,10 +53,21 @@ export class Renderer {
     }
     ctx.stroke();
 
+    if (ghost) {
+      ctx.beginPath();
+      ctx.arc(ghost.x, ghost.y, PLAYER_RADIUS, 0, Math.PI * 2);
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ff6b6b";
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     ctx.textAlign = "center";
     ctx.font = "13px system-ui, sans-serif";
-    for (const p of players) {
-      const mine = p.id === myId;
+    for (const snap of players) {
+      const mine = snap.id === myId;
+      const p = mine && local ? { ...snap, x: local.x, y: local.y } : snap;
       ctx.beginPath();
       ctx.arc(p.x, p.y, PLAYER_RADIUS, 0, Math.PI * 2);
       ctx.fillStyle = colorFor(p.id);
