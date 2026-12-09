@@ -2,6 +2,7 @@ package dev.lagless.server.net;
 
 import dev.lagless.server.game.GameEvent;
 import dev.lagless.server.game.GameLoop;
+import dev.lagless.server.game.RoomManager;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.protocol.ClientMessage;
 import dev.lagless.server.protocol.ClientMessageParser;
@@ -29,12 +30,12 @@ import org.slf4j.LoggerFactory;
 public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSocketFrame> {
     private static final Logger log = LoggerFactory.getLogger(GameSocketHandler.class);
 
-    private final GameLoop game;
+    private final RoomManager rooms;
     private final ServerMetrics metrics;
     private Session session;
 
-    public GameSocketHandler(GameLoop game, ServerMetrics metrics) {
-        this.game = game;
+    public GameSocketHandler(RoomManager rooms, ServerMetrics metrics) {
+        this.rooms = rooms;
         this.metrics = metrics;
     }
 
@@ -62,6 +63,7 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
         }
 
         long now = System.nanoTime();
+        GameLoop game = session.room();
         switch (msg) {
             case ClientMessage.Input in -> {
                 if (!session.joined) {
@@ -85,8 +87,15 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
                 if (session.joined) {
                     violation("already joined");
                 } else {
+                    GameLoop room = rooms.reserveSeat(j.room());
+                    if (room == null) {
+                        session.send(ServerMessages.error(j.room() == 0 ? "server full" : "room full"), false);
+                        session.close();
+                        return;
+                    }
                     session.joined = true;
-                    game.submit(new GameEvent.Join(session, j.name()));
+                    session.setRoom(room);
+                    room.submit(new GameEvent.Join(session, j.name()));
                 }
             }
         }
@@ -104,7 +113,7 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
 
     @Override
     public void channelInactive(ChannelHandlerContext ctx) {
-        if (session.joined) game.submit(new GameEvent.Leave(session));
+        if (session.joined) session.room().submit(new GameEvent.Leave(session));
     }
 
     @Override

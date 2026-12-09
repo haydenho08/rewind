@@ -15,6 +15,14 @@ class ClientMessageParserTest {
         var msg = assertInstanceOf(ClientMessage.Join.class,
                 ClientMessageParser.parse("{\"t\":\"join\",\"name\":\"  Hayden_1 \"}"));
         assertEquals("Hayden_1", msg.name());
+        assertEquals(0, msg.room(), "no room asked for: put me anywhere");
+    }
+
+    @Test
+    void parsesJoinWithARoom() throws Exception {
+        var msg = assertInstanceOf(ClientMessage.Join.class,
+                ClientMessageParser.parse("{\"t\":\"join\",\"name\":\"a\",\"room\":3}"));
+        assertEquals(3, msg.room());
     }
 
     @Test
@@ -35,6 +43,11 @@ class ClientMessageParserTest {
         "{\"t\":\"teleport\",\"x\":0}",
         // input is binary since Stage 5: as JSON it's an unknown type
         "{\"t\":\"input\",\"cmds\":[{\"seq\":1,\"keys\":0}]}",
+        // join: bad rooms
+        "{\"t\":\"join\",\"name\":\"ok\",\"room\":0}",
+        "{\"t\":\"join\",\"name\":\"ok\",\"room\":65}",
+        "{\"t\":\"join\",\"name\":\"ok\",\"room\":1.5}",
+        "{\"t\":\"join\",\"name\":\"ok\",\"room\":\"1\"}",
         // join: bad names
         "{\"t\":\"join\"}",
         "{\"t\":\"join\",\"name\":\"\"}",

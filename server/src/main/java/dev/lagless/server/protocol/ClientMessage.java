@@ -8,7 +8,8 @@ import java.util.List;
  * parser never sees raw JSON, so it can't forget to check something.
  */
 public sealed interface ClientMessage {
-    record Join(String name) implements ClientMessage {}
+    /** {@code room} is the room asked for, or 0 for "put me anywhere". */
+    record Join(String name, int room) implements ClientMessage {}
 
     /**
      * One or more input commands, oldest first, seqs strictly increasing. The last one is new;

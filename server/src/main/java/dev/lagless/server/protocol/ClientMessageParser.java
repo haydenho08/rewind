@@ -2,6 +2,7 @@ package dev.lagless.server.protocol;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.lagless.server.game.RoomManager;
 import dev.lagless.sim.SimConfig;
 import java.util.regex.Pattern;
 
@@ -62,6 +63,14 @@ public final class ClientMessageParser {
             throw new ProtocolException("name must be 1-" + SimConfig.MAX_NAME_LENGTH
                     + " chars of letters, digits, space, _ or -");
         }
-        return new ClientMessage.Join(name);
+        JsonNode r = root.get("room");
+        int room = 0;
+        if (r != null) {
+            if (!r.isInt() || r.asInt() < 1 || r.asInt() > RoomManager.MAX_ROOMS) {
+                throw new ProtocolException("room must be an integer 1-" + RoomManager.MAX_ROOMS);
+            }
+            room = r.asInt();
+        }
+        return new ClientMessage.Join(name, room);
     }
 }

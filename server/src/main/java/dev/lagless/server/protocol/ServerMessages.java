@@ -13,9 +13,10 @@ import dev.lagless.sim.SimConfig;
 public final class ServerMessages {
     private ServerMessages() {}
 
-    public static byte[] welcome(int playerId) {
+    public static byte[] welcome(int playerId, int roomId) {
         ObjectNode n = obj("welcome");
         n.put("id", playerId);
+        n.put("room", roomId);
         n.put("tickRate", SimConfig.TICK_RATE);
         n.put("arenaWidth", SimConfig.ARENA_WIDTH);
         n.put("arenaHeight", SimConfig.ARENA_HEIGHT);
@@ -41,14 +42,19 @@ public final class ServerMessages {
      * Once-a-second server health numbers for the debug overlay. {@code inputsRateLimited} and
      * {@code inputsStale} are server-wide totals of inputs the server refused; each one is a
      * guaranteed client misprediction, so they explain corrections the client sees.
+     * {@code bytesOutPerSec} is this room's snapshot traffic to all its players, and
+     * {@code cpuPct} the whole server process's CPU use (100 = every core busy).
      */
-    public static byte[] stats(double tickRate, double tickMsAvg, double tickMsMax, int players,
-            long inputsRateLimited, long inputsStale) {
+    public static byte[] stats(int room, double tickRate, double tickMsAvg, double tickMsMax, int players,
+            double bytesOutPerSec, double cpuPct, long inputsRateLimited, long inputsStale) {
         ObjectNode n = obj("stats");
+        n.put("room", room);
         n.put("tickRate", round2(tickRate));
         n.put("tickMsAvg", round2(tickMsAvg));
         n.put("tickMsMax", round2(tickMsMax));
         n.put("players", players);
+        n.put("bytesOut", Math.round(bytesOutPerSec));
+        n.put("cpuPct", round2(cpuPct));
         n.put("inputsRateLimited", inputsRateLimited);
         n.put("inputsStale", inputsStale);
         return bytes(n);

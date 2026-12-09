@@ -1,6 +1,7 @@
 package dev.lagless.server.net;
 
 import dev.lagless.server.game.GameLoop;
+import dev.lagless.server.game.RoomManager;
 import dev.lagless.server.game.ServerMetrics;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
@@ -36,14 +37,14 @@ public final class GameServer {
     /** Disconnect clients that send nothing for this long (the client pings every second). */
     static final int READ_IDLE_SECONDS = 15;
 
-    private final GameLoop game;
+    private final RoomManager rooms;
     private final ServerMetrics metrics;
     private final EventLoopGroup boss = new NioEventLoopGroup(1);
     private final EventLoopGroup workers = new NioEventLoopGroup();
     private Channel serverChannel;
 
-    public GameServer(GameLoop game, ServerMetrics metrics) {
-        this.game = game;
+    public GameServer(RoomManager rooms, ServerMetrics metrics) {
+        this.rooms = rooms;
         this.metrics = metrics;
     }
 
@@ -71,7 +72,7 @@ public final class GameServer {
                                 .allowExtensions(false)
                                 .build()));
                         p.addLast(new HttpFallbackHandler());
-                        p.addLast(new GameSocketHandler(game, metrics));
+                        p.addLast(new GameSocketHandler(rooms, metrics));
                     }
                 });
         serverChannel = b.bind(port).sync().channel();

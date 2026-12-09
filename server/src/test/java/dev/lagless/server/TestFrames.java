@@ -24,6 +24,8 @@ import java.util.List;
  */
 public final class TestFrames {
     private final SnapshotHistory history = new SnapshotHistory();
+    /** Newest tick decoded: what a real client acks so the server sends deltas. */
+    public volatile long newestTick;
 
     public List<JsonNode> drain(EmbeddedChannel ch) throws Exception {
         List<JsonNode> out = new ArrayList<>();
@@ -43,6 +45,7 @@ public final class TestFrames {
         SnapshotCodec.Decoded d = SnapshotCodec.decode(bytes, history::get);
         if (d == null) throw new AssertionError("snapshot baseline not in client history");
         history.record(d.state());
+        newestTick = Math.max(newestTick, d.tick());
         ObjectNode n = Json.MAPPER.createObjectNode();
         n.put("t", "snapshot");
         n.put("tick", d.tick());

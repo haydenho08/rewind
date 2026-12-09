@@ -83,7 +83,8 @@ public final class SnapshotCodec {
 
     /** Which fields differ from the baseline's copy of this player (all of them if it had none). */
     static int changedFields(PlayerRecord before, PlayerRecord now) {
-        if (before == null) return Wire.F_ALL;
+        // Missing from the baseline, or a different player under a reused id: send everything.
+        if (before == null || !before.name().equals(now.name())) return Wire.F_ALL;
         int mask = 0;
         if (before.x() != now.x() || before.y() != now.y()) mask |= Wire.F_POS;
         if (before.hp() != now.hp()) mask |= Wire.F_HP;

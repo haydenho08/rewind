@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import dev.lagless.server.game.GameLoop;
+import dev.lagless.server.game.GameLoopGroup;
+import dev.lagless.server.game.RoomManager;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
 import dev.lagless.server.protocol.InputCodec;
@@ -31,26 +32,25 @@ import org.junit.jupiter.api.Test;
 
 /** Boots the real server (Netty + game-loop thread) and talks to it over a real WebSocket. */
 class ServerEndToEndTest {
-    private GameLoop game;
+    /** Small rooms so the tests can fill one. */
+    private static final int CAPACITY = 2;
+    private GameLoopGroup group;
     private GameServer server;
-    private Thread gameThread;
     private int port;
 
     @BeforeEach
     void start() throws Exception {
         ServerMetrics metrics = new ServerMetrics();
-        game = new GameLoop(metrics);
-        gameThread = new Thread(game, "game-loop-test");
-        gameThread.start();
-        server = new GameServer(game, metrics);
+        group = new GameLoopGroup(2);
+        group.start();
+        server = new GameServer(new RoomManager(group, metrics, CAPACITY), metrics);
         port = server.start(0);
     }
 
     @AfterEach
     void stop() throws Exception {
         server.stop();
-        game.stop();
-        gameThread.join(2000);
+        group.stop();
     }
 
     /** Minimal client: collects every incoming message as JSON (binary snapshots decoded). */
@@ -79,7 +79,8 @@ class ServerEndToEndTest {
         }
 
         void sendInput(InputCmd cmd) {
-            ws.sendBinary(ByteBuffer.wrap(InputCodec.encode(0, List.of(cmd))), true).join();
+            // Acks like a real client, so this test runs on delta snapshots end to end.
+            ws.sendBinary(ByteBuffer.wrap(InputCodec.encode(frames.newestTick, List.of(cmd))), true).join();
         }
 
         @Override
@@ -134,8 +135,9 @@ class ServerEndToEndTest {
         for (int seq = 1; seq <= 10; seq++) {
             c.sendInput(new InputCmd(seq, Keys.RIGHT));
         }
-        JsonNode me = c.await(m -> type("snapshot").test(m)
-                && m.get("ack").asInt() == 10).get("players").get(0);
+        JsonNode snap = c.await(m -> type("snapshot").test(m) && m.get("ack").asInt() == 10);
+        assertTrue(snap.get("baseline").asLong() > 0, "server is sending deltas against our acks");
+        JsonNode me = snap.get("players").get(0);
         assertEquals(id, me.get("id").asInt());
         assertTrue(me.get("x").asDouble() > x0, "player moved right");
     }
@@ -156,6 +158,42 @@ class ServerEndToEndTest {
         a.await(m -> type("snapshot").test(m) && m.get("players").size() == 2);
         b.ws.sendClose(WebSocket.NORMAL_CLOSURE, "bye").join();
         a.await(m -> type("snapshot").test(m) && m.get("players").size() == 1);
+    }
+
+    @Test
+    void aFullRoomOverflowsIntoTheNextOne() throws Exception {
+        TestClient a = connect();
+        TestClient b = connect();
+        TestClient c = connect();
+        a.send("{\"t\":\"join\",\"name\":\"a\"}");
+        assertEquals(1, a.await(type("welcome")).get("room").asInt());
+        b.send("{\"t\":\"join\",\"name\":\"b\"}");
+        assertEquals(1, b.await(type("welcome")).get("room").asInt());
+        c.send("{\"t\":\"join\",\"name\":\"c\"}");
+        assertEquals(2, c.await(type("welcome")).get("room").asInt(), "room 1 holds " + CAPACITY);
+        // Rooms are separate worlds: c is alone.
+        JsonNode snap = c.await(type("snapshot"));
+        assertEquals(1, snap.get("players").size());
+        assertEquals("c", snap.get("players").get(0).get("name").asText());
+    }
+
+    @Test
+    void askingForAFullRoomIsRefusedUntilSomeoneLeaves() throws Exception {
+        TestClient a = connect();
+        TestClient b = connect();
+        a.send("{\"t\":\"join\",\"name\":\"a\",\"room\":5}");
+        b.send("{\"t\":\"join\",\"name\":\"b\",\"room\":5}");
+        a.await(m -> type("snapshot").test(m) && m.get("players").size() == 2);
+
+        TestClient c = connect();
+        c.send("{\"t\":\"join\",\"name\":\"c\",\"room\":5}");
+        assertEquals("room full", c.await(type("error")).get("msg").asText());
+
+        b.ws.sendClose(WebSocket.NORMAL_CLOSURE, "bye").join();
+        a.await(m -> type("snapshot").test(m) && m.get("players").size() == 1); // seat given back
+        TestClient d = connect();
+        d.send("{\"t\":\"join\",\"name\":\"d\",\"room\":5}");
+        assertEquals(5, d.await(type("welcome")).get("room").asInt());
     }
 
     @Test

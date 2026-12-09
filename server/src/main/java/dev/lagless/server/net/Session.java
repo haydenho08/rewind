@@ -1,6 +1,7 @@
 package dev.lagless.server.net;
 
 import dev.lagless.sim.InputCmd;
+import dev.lagless.server.game.GameLoop;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
@@ -43,6 +44,19 @@ public final class Session {
     private int highestSeq;
     int violations;
     boolean joined;
+    /**
+     * The room this client sits in. Written once on the Netty thread, before the Join event is
+     * queued; the queue hand-off makes it visible to the room's game thread.
+     */
+    private volatile GameLoop room;
+
+    public GameLoop room() {
+        return room;
+    }
+
+    void setRoom(GameLoop room) {
+        this.room = room;
+    }
 
     public Session(Channel channel, long nowNanos) {
         this.channel = channel;

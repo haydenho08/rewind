@@ -2,7 +2,8 @@
 // JSON. The full spec lives in docs/protocol.md. The full spec with rules lives in docs/protocol.md.
 
 // ---- client -> server ----
-export type JoinMsg = { t: "join"; name: string };
+/** `room` is optional: without it the server picks the first room with a free seat. */
+export type JoinMsg = { t: "join"; name: string; room?: number };
 /** One command. `aim` (radians) is required when keys has FIRE; `view` (render tick seen) asks for lag compensation. */
 export type WireCmd = { seq: number; keys: number; aim?: number; view?: number };
 export type PingMsg = { t: "ping"; c: number };
@@ -12,6 +13,7 @@ export type ClientMsg = JoinMsg | PingMsg;
 // ---- server -> client ----
 export type WelcomeMsg = {
   t: "welcome";
+  room: number;
   id: number;
   tickRate: number;
   arenaWidth: number;
@@ -66,7 +68,13 @@ export type StatsMsg = {
   tickRate: number;
   tickMsAvg: number;
   tickMsMax: number;
+  /** Our room's numbers: each room has its own game loop (Stage 5). */
+  room: number;
   players: number;
+  /** Snapshot bytes per second this room sends to all its players. */
+  bytesOut: number;
+  /** The whole server process's CPU use, as a % of all cores. */
+  cpuPct: number;
   /** Server-wide totals of inputs the server refused (each one causes a misprediction). */
   inputsRateLimited: number;
   inputsStale: number;

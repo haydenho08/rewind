@@ -117,7 +117,9 @@ class GameClient {
 
     this.conn.onOpen = () => {
       this.status = "joining…";
-      this.conn.send({ t: "join", name: this.name });
+      // ?room=3 in the URL joins a specific room (to play with friends); otherwise any room.
+      const room = Number(new URLSearchParams(location.search).get("room"));
+      this.conn.send(Number.isInteger(room) && room > 0 ? { t: "join", name: this.name, room } : { t: "join", name: this.name });
     };
     this.conn.onClose = (reason) => {
       this.status = `disconnected (${reason}). Reload to reconnect.`;
@@ -368,6 +370,8 @@ class GameClient {
       ["Ping (RTT)", this.rttMs === null ? "–" : `${Math.round(this.rttMs)} ms`],
       ["Server tick rate", s ? `${s.tickRate.toFixed(1)} /s` : "–"],
       ["Server tick time", s ? `${s.tickMsAvg.toFixed(2)} avg / ${s.tickMsMax.toFixed(2)} max ms` : "–"],
+      ["Room", s ? `#${s.room}, ${s.players} players, sending ${(s.bytesOut / 1024).toFixed(1)} KB/s` : "–"],
+      ["Server CPU", s && s.cpuPct >= 0 ? `${s.cpuPct.toFixed(1)}% of all cores` : "–"],
       ["Msgs out / in", `${this.conn.sentRate.perSecond()} / ${this.conn.recvRate.perSecond()} per s`],
       ["Bandwidth in / out", `${(this.conn.bytesInPerSecond() / 1024).toFixed(1)} / ${(this.conn.bytesOutPerSecond() / 1024).toFixed(1)} KB/s`],
       ["Snapshot size (avg 1 s)", `${avgBytes} B, ${sizes.length - fulls} delta / ${fulls} full`],

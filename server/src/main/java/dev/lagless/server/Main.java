@@ -1,6 +1,7 @@
 package dev.lagless.server;
 
-import dev.lagless.server.game.GameLoop;
+import dev.lagless.server.game.GameLoopGroup;
+import dev.lagless.server.game.RoomManager;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
 import dev.lagless.server.protocol.ServerMessages;
@@ -21,25 +22,40 @@ public final class Main {
 
         // Warm up: load and initialise Jackson + message classes now, not on the game thread
         // in the middle of a tick (first use costs ~200 ms of class loading).
-        ServerMessages.stats(0, 0, 0, 0, 0, 0);
+        ServerMessages.stats(0, 0, 0, 0, 0, 0, 0, 0, 0);
         SnapshotCodec.body(SnapshotState.capture(new World()), null, java.util.List.of());
 
+        // Game threads: by default half the cores, leaving the rest for Netty's I/O threads.
+        int cores = Runtime.getRuntime().availableProcessors();
+        int gameThreads = intEnv("LAGLESS_GAME_THREADS", Math.max(1, cores / 2));
+        int capacity = intEnv("LAGLESS_ROOM_CAPACITY", RoomManager.DEFAULT_CAPACITY);
+
         ServerMetrics metrics = new ServerMetrics();
-        GameLoop game = new GameLoop(metrics);
-        Thread gameThread = new Thread(game, "game-loop");
+        GameLoopGroup group = new GameLoopGroup(gameThreads);
+        RoomManager rooms = new RoomManager(group, metrics, capacity);
 
-        GameServer server = new GameServer(game, metrics);
+        GameServer server = new GameServer(rooms, metrics);
         int bound = server.start(port);
-        // Start ticking only once Netty has booted; otherwise the loop's first ticks compete
+        // Start ticking only once Netty has booted; otherwise the loops' first ticks compete
         // with class loading and immediately fall behind schedule.
-        gameThread.start();
-        log.info("LagLess server on ws://localhost:{}{} at {} ticks/s", bound, GameServer.WS_PATH, SimConfig.TICK_RATE);
+        group.start();
+        log.info("LagLess server on ws://localhost:{}{} at {} ticks/s: {} game threads, rooms of {}",
+                bound, GameServer.WS_PATH, SimConfig.TICK_RATE, gameThreads, capacity);
 
+        // The game threads are non-daemon, so the JVM keeps running after main() returns.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.info("Shutting down");
             server.stop();
-            game.stop();
+            try {
+                group.stop();
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
         }, "shutdown"));
-        gameThread.join();
+    }
+
+    private static int intEnv(String name, int fallback) {
+        String v = System.getenv(name);
+        return v == null || v.isBlank() ? fallback : Integer.parseInt(v.trim());
     }
 }
