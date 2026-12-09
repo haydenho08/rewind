@@ -11,12 +11,13 @@
         <canvas id="game"></canvas>
         <form id="join">
           <h1>LagLess</h1>
-          <p>Stage 3: prediction, reconciliation and entity interpolation. Move with WASD or the arrow keys.</p>
+          <p>Stage 4: shooting with lag compensation. Move with WASD or the arrow keys, aim with the mouse, hold the left button to fire.</p>
           <input id="name" maxlength="16" pattern="[A-Za-z0-9 _\-]{1,16}" required autocomplete="off" />
           <button type="submit">Join</button>
         </form>
       </div>
       <aside>
+        <section id="scoreboard" class="panel"></section>
         <section id="overlay" class="panel"></section>
         <section id="netcode" class="panel"></section>
         <section id="netsim" class="panel"></section>

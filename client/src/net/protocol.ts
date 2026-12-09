@@ -1,8 +1,9 @@
-// Wire protocol, Stage 1 (JSON). The full spec with rules lives in docs/protocol.md.
+// Wire protocol (JSON until Stage 5). The full spec with rules lives in docs/protocol.md.
 
 // ---- client -> server ----
 export type JoinMsg = { t: "join"; name: string };
-export type InputMsg = { t: "input"; seq: number; keys: number };
+/** `aim` (radians) is required when keys has FIRE; `view` (render tick seen) asks for lag compensation. */
+export type InputMsg = { t: "input"; seq: number; keys: number; aim?: number; view?: number };
 export type PingMsg = { t: "ping"; c: number };
 export type ClientMsg = JoinMsg | InputMsg | PingMsg;
 
@@ -15,9 +16,34 @@ export type WelcomeMsg = {
   arenaHeight: number;
   playerRadius: number;
   playerSpeed: number;
+  maxHealth: number;
+  fireCooldown: number;
+  shotRange: number;
+  respawnTicks: number;
 };
-export type PlayerSnap = { id: number; name: string; x: number; y: number; seq: number };
-export type SnapshotMsg = { t: "snapshot"; tick: number; players: PlayerSnap[] };
+/** hp = health (0 = down, waiting to respawn), k = kills, d = deaths. */
+export type PlayerSnap = { id: number; name: string; x: number; y: number; seq: number; hp: number; k: number; d: number };
+/**
+ * A shot the server resolved this tick. x1,y1 -> x2,y2 is the tracer. rw = ms the targets were
+ * rewound (absent: not lag-compensated). On a hit: hit = victim id, hx,hy = victim's position
+ * as rewound (what the shooter saw), nx,ny = where the victim really was on the server.
+ */
+export type ShotSnap = {
+  by: number;
+  seq: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  rw?: number;
+  hit?: number;
+  kill?: boolean;
+  hx?: number;
+  hy?: number;
+  nx?: number;
+  ny?: number;
+};
+export type SnapshotMsg = { t: "snapshot"; tick: number; players: PlayerSnap[]; shots?: ShotSnap[] };
 export type PongMsg = { t: "pong"; c: number };
 export type StatsMsg = {
   t: "stats";

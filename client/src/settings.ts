@@ -10,6 +10,10 @@ export type NetcodeSettings = PredictionSettings & {
   interpDelayMs: number;
   /** Draw outlines at the latest authoritative (raw snapshot) positions. */
   showServerGhost: boolean;
+  /** Send the render tick with each shot so the server rewinds targets to what we saw (Stage 4). */
+  lagCompensation: boolean;
+  /** After each hit, draw what we saw vs the server's rewound hitbox vs where the victim really was. */
+  showHitboxes: boolean;
 };
 
 const KEY = "lagless.netcode";
@@ -20,6 +24,8 @@ const DEFAULTS: NetcodeSettings = {
   extrapolation: true,
   interpDelayMs: 100,
   showServerGhost: false,
+  lagCompensation: true,
+  showHitboxes: true,
 };
 
 export function loadSettings(): NetcodeSettings {

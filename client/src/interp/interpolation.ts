@@ -25,8 +25,9 @@
  * Pure: no DOM, no clocks; the caller passes the render tick.
  */
 
-export type EntityState = { id: number; name: string; x: number; y: number };
-type Sample = { tick: number; x: number; y: number };
+/** hp is a step value, not blended: it takes the value of the snapshot at or before render time. */
+export type EntityState = { id: number; name: string; x: number; y: number; hp: number };
+type Sample = { tick: number; x: number; y: number; hp: number };
 
 export type SampleMode = "interpolated" | "extrapolated" | "held";
 export type RenderedEntity = EntityState & { mode: SampleMode };
@@ -82,7 +83,7 @@ export class EntityInterpolator {
         t = new EntityTrack(e.id, e.name);
         this.tracks.set(e.id, t);
       }
-      const r = t.insert({ tick, x: e.x, y: e.y });
+      const r = t.insert({ tick, x: e.x, y: e.y, hp: e.hp });
       if (r === "inserted" && isLate) this.stats.lateInserted++;
     }
   }
@@ -108,7 +109,7 @@ export class EntityInterpolator {
     return out;
   }
 
-  private position(t: EntityTrack, renderTick: number, left: boolean): { x: number; y: number; mode: SampleMode } {
+  private position(t: EntityTrack, renderTick: number, left: boolean): { x: number; y: number; hp: number; mode: SampleMode } {
     const s = t.samples;
     // Find the pair (a, b) with a.tick <= renderTick < b.tick.
     for (let i = 0; i < s.length - 1; i++) {
@@ -116,7 +117,7 @@ export class EntityInterpolator {
       const b = s[i + 1]!;
       if (renderTick >= a.tick && renderTick < b.tick) {
         const f = (renderTick - a.tick) / (b.tick - a.tick); // works across gaps from lost snapshots
-        return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, mode: "interpolated" };
+        return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, hp: a.hp, mode: "interpolated" };
       }
     }
 
@@ -124,13 +125,14 @@ export class EntityInterpolator {
     const last = t.last;
     const prev = s.length >= 2 ? s[s.length - 2]! : null;
     const ahead = renderTick - last.tick;
-    if (this.extrapolation && !left && prev && ahead > 0) {
+    // Never extrapolate across a death or respawn: the "velocity" would be a teleport.
+    if (this.extrapolation && !left && prev && ahead > 0 && prev.hp > 0 && last.hp > 0) {
       // Dead reckoning: continue at the last known velocity, but only for a short time.
       const k = Math.min(ahead, this.maxExtrapolationTicks) / (last.tick - prev.tick);
       const mode = ahead <= this.maxExtrapolationTicks ? "extrapolated" : "held";
-      return { x: last.x + (last.x - prev.x) * k, y: last.y + (last.y - prev.y) * k, mode };
+      return { x: last.x + (last.x - prev.x) * k, y: last.y + (last.y - prev.y) * k, hp: last.hp, mode };
     }
-    return { x: last.x, y: last.y, mode: ahead > 0 ? "held" : "interpolated" };
+    return { x: last.x, y: last.y, hp: last.hp, mode: ahead > 0 ? "held" : "interpolated" };
   }
 
   /** Drop samples we can never need again: keep one at or before render time. */

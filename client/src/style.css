@@ -76,3 +76,10 @@ input, button {
 }
 button { cursor: pointer; background: #1f2735; }
 button:hover { background: #2a3445; }
+
+#scoreboard table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#scoreboard th { text-align: left; color: #8b96a8; font-weight: 500; padding: 2px 0; }
+#scoreboard th:not(:first-child), #scoreboard td:not(:first-child) { text-align: right; width: 36px; }
+#scoreboard td { padding: 2px 0; }
+#scoreboard tr.mine td { color: #ffffff; font-weight: 600; }
+canvas { cursor: crosshair; }

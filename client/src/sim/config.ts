@@ -14,3 +14,12 @@ export const Keys = {
   LEFT: 1 << 2,
   RIGHT: 1 << 3,
 } as const;
+
+// ---- Stage 4: combat (mirrors SimConfig; also checked against "welcome") ----
+export const FIRE = 1 << 4;
+export const MAX_HEALTH = 100;
+export const SHOT_DAMAGE = 25;
+export const SHOT_RANGE = 1000;
+/** Commands between shots (6 = 0.2 s = 5 shots/s). Counted in commands, like the server. */
+export const FIRE_COOLDOWN_CMDS = 6;
+export const RESPAWN_TICKS = 60;

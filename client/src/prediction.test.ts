@@ -173,3 +173,22 @@ describe("server reconciliation", () => {
     expect(p.pendingCount).toBe(Predictor.MAX_PENDING);
   });
 });
+
+describe("death and respawn (Stage 4)", () => {
+  it("stays where it fell while down, and respawn snaps without counting as a misprediction", () => {
+    const p = both();
+    p.onServerState({ x: 100, y: 100 }, 0);
+    p.applyLocalInput({ seq: 1, keys: Keys.RIGHT });
+    // The server applied seq 1, then we were eliminated at x = 100 + STEP.
+    p.onServerState({ x: 100 + STEP, y: 100 }, 1, false);
+    p.applyLocalInput({ seq: 2, keys: Keys.RIGHT }); // the server will ignore this movement
+    expect(p.position).toEqual({ x: 100 + STEP, y: 100 });
+
+    // Respawn far away. seq 2 was applied while down; seq 3 is still pending and will be
+    // applied after the respawn, so it is replayed from the spawn point.
+    p.applyLocalInput({ seq: 3, keys: Keys.DOWN });
+    p.onServerState({ x: 900, y: 600 }, 2, true);
+    expect(p.position).toEqual({ x: 900, y: 600 + STEP });
+    expect(p.corrections).toBe(0);
+  });
+});

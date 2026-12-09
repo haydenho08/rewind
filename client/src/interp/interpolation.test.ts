@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ServerClock, TICK_MS } from "./clock";
 import { EntityInterpolator, type EntityState } from "./interpolation";
 
-const bob = (x: number, y = 0): EntityState => ({ id: 2, name: "bob", x, y });
+const bob = (x: number, y = 0): EntityState => ({ id: 2, name: "bob", x, y, hp: 100 });
 
 describe("EntityInterpolator", () => {
   it("blends linearly between the two snapshots around render time", () => {
@@ -71,7 +71,7 @@ describe("EntityInterpolator", () => {
 
   it("removes a player who left once render time passes their last snapshot", () => {
     const ip = new EntityInterpolator();
-    const amy: EntityState = { id: 3, name: "amy", x: 0, y: 0 };
+    const amy: EntityState = { id: 3, name: "amy", x: 0, y: 0, hp: 100 };
     ip.push(10, [bob(100), amy]);
     ip.push(11, [bob(110), amy]);
     ip.push(12, [amy]); // bob is gone from tick 12 on

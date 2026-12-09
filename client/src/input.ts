@@ -34,3 +34,33 @@ export class KeyboardInput {
     return mask;
   }
 }
+
+/**
+ * Mouse aim and trigger. The cursor is kept in WORLD units (the canvas is scaled to fit the
+ * window), so aiming doesn't depend on window size.
+ */
+export class MouseInput {
+  /** Cursor position in world units, or null until the mouse first moves over the canvas. */
+  world: { x: number; y: number } | null = null;
+  /** Left button held. */
+  down = false;
+
+  constructor(canvas: HTMLCanvasElement, arenaWidth: number, arenaHeight: number) {
+    const track = (e: MouseEvent) => {
+      const r = canvas.getBoundingClientRect();
+      this.world = {
+        x: ((e.clientX - r.left) / r.width) * arenaWidth,
+        y: ((e.clientY - r.top) / r.height) * arenaHeight,
+      };
+    };
+    canvas.addEventListener("mousemove", track);
+    canvas.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      track(e);
+      this.down = true;
+      e.preventDefault(); // don't start a text selection while firing
+    });
+    window.addEventListener("mouseup", (e) => e.button === 0 && (this.down = false));
+    window.addEventListener("blur", () => (this.down = false)); // same "stuck key" problem as the keyboard
+  }
+}

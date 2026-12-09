@@ -60,6 +60,8 @@ export function mountNetcodePanel(root: HTMLElement, settings: NetcodeSettings, 
     { key: "interpolation", label: "Entity interpolation", hint: "draw others in the past, blended" },
     { key: "extrapolation", label: "Extrapolate when starved", hint: "guess ahead ≤100 ms if snapshots run out", requires: "interpolation" },
     { key: "showServerGhost", label: "Show server ghosts", hint: "outlines = latest raw snapshot positions" },
+    { key: "lagCompensation", label: "Lag compensation", hint: "server rewinds targets to what you saw" },
+    { key: "showHitboxes", label: "Show hit judgement", hint: "red = you saw, blue = server rewound, grey = real" },
   ];
   root.innerHTML = `<h2>Netcode</h2>`;
   const boxes = new Map<BoolKey, HTMLInputElement>();
@@ -101,6 +103,34 @@ export function mountNetcodePanel(root: HTMLElement, settings: NetcodeSettings, 
     delayInput.disabled = !settings.interpolation;
   }
   sync();
+}
+
+export type ScoreRow = { name: string; kills: number; deaths: number; mine: boolean };
+
+/** Scoreboard, most kills first. textContent only: names come from other players. */
+export function renderScoreboard(root: HTMLElement, rows: readonly ScoreRow[]): void {
+  const title = document.createElement("h2");
+  title.textContent = "Scoreboard";
+  const table = document.createElement("table");
+  const head = document.createElement("tr");
+  for (const h of ["Player", "K", "D"]) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    head.appendChild(th);
+  }
+  table.appendChild(head);
+  const sorted = [...rows].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name));
+  for (const r of sorted) {
+    const tr = document.createElement("tr");
+    if (r.mine) tr.className = "mine";
+    for (const v of [r.name, String(r.kills), String(r.deaths)]) {
+      const td = document.createElement("td");
+      td.textContent = v;
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+  root.replaceChildren(title, table);
 }
 
 /** Renders key/value rows into the overlay. Rebuilt a few times per second, not every frame. */

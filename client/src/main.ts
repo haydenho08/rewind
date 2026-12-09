@@ -1,32 +1,55 @@
 import "./style.css";
 import { Connection } from "./net/connection";
-import type { PlayerSnap, ServerMsg, StatsMsg, WelcomeMsg } from "./net/protocol";
-import { KeyboardInput } from "./input";
+import type { InputMsg, PlayerSnap, ServerMsg, ShotSnap, StatsMsg, WelcomeMsg } from "./net/protocol";
+import { KeyboardInput, MouseInput } from "./input";
 import { Predictor } from "./prediction";
 import { TICK_MS, ServerClock } from "./interp/clock";
 import { EntityInterpolator, type InterpolationStats } from "./interp/interpolation";
-import { Renderer, type DrawnPlayer } from "./render";
+import { Renderer, type DrawnPlayer, type HitboxDebug, type Tracer } from "./render";
 import { loadSettings, saveSettings } from "./settings";
-import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PLAYER_SPEED, TICK_RATE } from "./sim/config";
-import type { Vec } from "./sim/movement";
-import { mountNetcodePanel, mountNetPanel, renderOverlay } from "./ui/debug";
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  DT,
+  FIRE,
+  FIRE_COOLDOWN_CMDS,
+  MAX_HEALTH,
+  PLAYER_RADIUS,
+  PLAYER_SPEED,
+  RESPAWN_TICKS,
+  SHOT_RANGE,
+  TICK_RATE,
+} from "./sim/config";
+import { trace } from "./sim/hitscan";
+import { step, type Vec } from "./sim/movement";
+import { mountNetcodePanel, mountNetPanel, renderOverlay, renderScoreboard } from "./ui/debug";
+
+const TRACER_MS = 150;
+const HITBOX_MS = 1500;
+/** The overlay's averages cover the last this-many values. */
+const STATS_WINDOW = 50;
+
+/** What our screen showed when we fired one of our shots, kept until the server judges it. */
+type MyShot = { seen: Map<number, Vec>; clientHit: number | null };
 
 /**
  * The game client.
  *
- * Every 1/30 s it samples the keyboard into a numbered input command, sends it to the
- * server, and (Stage 2) immediately applies it to its own player through the Predictor.
+ * Every 1/30 s it samples the keyboard and mouse into a numbered input command, sends it to
+ * the server, and immediately applies it to its own player through the Predictor (Stage 2).
  * When a snapshot arrives, the Predictor reconciles our player with the server's
- * authoritative state (Stage 2), and every snapshot also goes into the EntityInterpolator,
- * which draws OTHER players about 100 ms in the past, blended between snapshots (Stage 3).
+ * authoritative state, and every snapshot also goes into the EntityInterpolator, which draws
+ * OTHER players about 100 ms in the past, blended between snapshots (Stage 3).
  *
  * So each frame shows two timelines at once: our own player in the predicted present, and
- * everyone else in the interpolated past. Stage 4's lag compensation exists to settle
- * exactly that mismatch when you shoot.
+ * everyone else in the interpolated past. Stage 4's lag compensation settles that mismatch
+ * when you shoot: each shot carries the render tick you were looking at, and the server
+ * rewinds the other players to it before testing the hit.
  */
 class GameClient {
   private conn: Connection;
   private input = new KeyboardInput();
+  private mouse: MouseInput;
   private renderer: Renderer;
   private settings = loadSettings();
   private predictor = new Predictor(this.settings);
@@ -51,8 +74,34 @@ class GameClient {
   private frames = 0;
   private fps = 0;
 
+  // ---- Stage 4: combat ----
+  /** Commands until we may fire again: the same count the server keeps, so our tracers match its shots. */
+  private cooldown = 0;
+  private alive = true;
+  private deathTick = 0;
+  private killedBy: string | null = null;
+  /** Other players as drawn in the most recent frame: what we were looking at when we fire. */
+  private lastDrawnOthers: DrawnPlayer[] = [];
+  private tracers: (Tracer & { born: number })[] = [];
+  /** Other players' shots wait here until render time reaches their tick, so they line up with the shooter. */
+  private remoteShots: { tick: number; shot: ShotSnap }[] = [];
+  private hitboxes: (Omit<HitboxDebug, "age"> & { born: number })[] = [];
+  private myShots = new Map<number, MyShot>();
+  private lastHitAt = -Infinity;
+  private combat = {
+    fired: 0,
+    serverHits: 0,
+    /** Shots the server has judged, and how many of those our screen called the same way. */
+    judged: 0,
+    agreed: 0,
+    hitboxError: [] as number[],
+    rewindMs: [] as number[],
+    victimMoved: [] as number[],
+  };
+
   constructor(private name: string) {
     this.renderer = new Renderer(document.querySelector<HTMLCanvasElement>("#game")!);
+    this.mouse = new MouseInput(this.renderer.canvas, ARENA_WIDTH, ARENA_HEIGHT);
     this.conn = new Connection(Connection.defaultUrl());
     mountNetcodePanel(document.querySelector("#netcode")!, this.settings, () => saveSettings(this.settings));
     mountNetPanel(document.querySelector("#netsim")!, this.conn.sim);
@@ -71,6 +120,7 @@ class GameClient {
     // RTT probe. Answered by the server's network thread, so it measures the network only.
     setInterval(() => this.conn.isOpen && this.conn.send({ t: "ping", c: performance.now() }), 500);
     setInterval(() => this.updateOverlay(), 250);
+    setInterval(() => this.updateScoreboard(), 500);
     setInterval(() => {
       this.fps = this.frames;
       this.frames = 0;
@@ -87,7 +137,7 @@ class GameClient {
 
     const frame = () => {
       this.frames++;
-      this.renderer.draw(this.playersToDraw(performance.now()), this.ghosts());
+      this.drawFrame(performance.now());
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -105,12 +155,39 @@ class GameClient {
     } else {
       for (const p of this.players) if (p.id !== this.myId) out.push({ ...p, mine: false });
     }
+    this.lastDrawnOthers = out.filter((p) => p.hp > 0);
 
     // Our own player last, so it is drawn on top: predicted present (Stage 2).
     const me = this.players.find((p) => p.id === this.myId);
     const local = this.predictor.position;
     if (me) out.push({ ...me, ...(local ?? {}), mine: true });
     return out;
+  }
+
+  private drawFrame(now: number): void {
+    // Players who are down are hidden, except ourselves (drawn faded where we fell).
+    const players = this.playersToDraw(now).filter((p) => p.mine || p.hp > 0);
+
+    // Other players' tracers appear when render time reaches the tick they were fired in.
+    const showUpTo = this.settings.interpolation && this.clock.ready ? this.renderTick : Infinity;
+    while (this.remoteShots.length > 0 && this.remoteShots[0]!.tick <= showUpTo) {
+      const s = this.remoteShots.shift()!.shot;
+      this.tracers.push({ x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2, age: 0, mine: false, born: now });
+    }
+    this.tracers = this.tracers.filter((t) => now - t.born < TRACER_MS);
+    this.hitboxes = this.hitboxes.filter((h) => now - h.born < HITBOX_MS);
+
+    const me = players.find((p) => p.mine);
+    const remaining = Math.max(0, (this.deathTick + RESPAWN_TICKS - this.lastTick) / TICK_RATE);
+    this.renderer.draw({
+      players,
+      ghosts: this.ghosts(),
+      tracers: this.tracers.map((t) => ({ ...t, age: (now - t.born) / TRACER_MS })),
+      hitboxes: this.settings.showHitboxes ? this.hitboxes.map((h) => ({ ...h, age: (now - h.born) / HITBOX_MS })) : [],
+      aim: me && this.alive && this.mouse.world ? { from: me, to: this.mouse.world } : null,
+      hitMarker: now - this.lastHitAt < 400 ? (now - this.lastHitAt) / 400 : null,
+      banner: me && !this.alive ? `Eliminated by ${this.killedBy ?? "?"}. Respawning in ${remaining.toFixed(1)} s` : null,
+    });
   }
 
   private ghosts(): Vec[] {
@@ -131,6 +208,8 @@ class GameClient {
         if (this.myId !== null) {
           this.clock.observe(m.tick, performance.now());
           this.interp.push(m.tick, m.players.filter((p) => p.id !== this.myId));
+          // Shot events happen once: handle them from every snapshot, late ones included.
+          for (const s of m.shots ?? []) this.onShot(m.tick, s, m.players);
         }
         // For everything else (our own reconciliation, raw rendering), an older snapshot than
         // the one we already have would move things backwards, so we drop it.
@@ -143,8 +222,12 @@ class GameClient {
         const me = m.players.find((p) => p.id === this.myId);
         if (me) {
           this.myServerPos = { x: me.x, y: me.y };
+          const alive = me.hp > 0;
+          if (!alive && this.alive) this.deathTick = m.tick;
+          if (alive && !this.alive) this.cooldown = 0; // the server resets it on respawn
+          this.alive = alive;
           // Server reconciliation: `me.seq` is the last of our inputs the server applied.
-          this.predictor.onServerState(this.myServerPos, me.seq);
+          this.predictor.onServerState(this.myServerPos, me.seq, alive);
         }
         break;
       }
@@ -166,10 +249,85 @@ class GameClient {
 
   private sampleInput(): void {
     if (this.myId === null || !this.conn.isOpen) return;
-    const cmd = { seq: ++this.seq, keys: this.input.keys() };
-    this.conn.send({ t: "input", ...cmd });
+    let keys = this.input.keys();
+    const pos = this.predictor.position;
+
+    // Fire rate: the same rule as the server's PlayerState.apply (count down, then check), per
+    // command, so we only draw a tracer for a shot the server will also fire.
+    if (this.alive && this.cooldown > 0) this.cooldown--;
+    const aimAt = this.mouse.world;
+    const firing = this.alive && this.mouse.down && aimAt !== null && pos !== null && this.cooldown === 0;
+    if (firing) {
+      keys |= FIRE;
+      this.cooldown = FIRE_COOLDOWN_CMDS;
+    }
+
+    const cmd = { seq: ++this.seq, keys };
+    const msg: InputMsg = { t: "input", ...cmd };
+    if (firing) {
+      // The server moves us by this command first, then fires from there: aim from the same spot.
+      const from = step(pos.x, pos.y, keys, DT);
+      const aim = Math.atan2(aimAt.y - from.y, aimAt.x - from.x);
+      msg.aim = aim;
+      // Lag compensation: tell the server which moment we were looking at.
+      if (this.settings.lagCompensation) msg.view = Math.max(0, this.viewTick());
+      this.onLocalShot(cmd.seq, from, aim);
+    }
+    this.conn.send(msg);
     // Client-side prediction: don't wait for the server, apply it to ourselves now.
     this.predictor.applyLocalInput(cmd);
+  }
+
+  /** The server tick that other players were drawn at in the last frame. */
+  private viewTick(): number {
+    return this.settings.interpolation && this.clock.ready ? this.renderTick : this.lastTick;
+  }
+
+  /**
+   * Our own shot, the instant we fire. The tracer is PREDICTED (drawn now, against what's on
+   * our screen); whether it actually hits is the server's call, which arrives an RTT later.
+   */
+  private onLocalShot(seq: number, from: Vec, aim: number): void {
+    const hit = trace(from.x, from.y, aim, SHOT_RANGE, this.myId!, this.lastDrawnOthers);
+    const dist = hit ? hit.distance : SHOT_RANGE;
+    const end = { x: from.x + Math.cos(aim) * dist, y: from.y + Math.sin(aim) * dist };
+    this.tracers.push({ x1: from.x, y1: from.y, x2: end.x, y2: end.y, age: 0, mine: true, born: performance.now() });
+    this.myShots.set(seq, {
+      seen: new Map(this.lastDrawnOthers.map((p) => [p.id, { x: p.x, y: p.y }])),
+      clientHit: hit ? hit.targetId : null,
+    });
+    // Bounded: a shot whose snapshot was lost is never judged, so don't keep it forever.
+    if (this.myShots.size > 64) this.myShots.delete(this.myShots.keys().next().value!);
+    this.combat.fired++;
+  }
+
+  /** A shot the server resolved: someone else's (queue its tracer) or ours (compare with our screen). */
+  private onShot(tick: number, s: ShotSnap, players: readonly PlayerSnap[]): void {
+    if (s.kill && s.hit === this.myId) this.killedBy = players.find((p) => p.id === s.by)?.name ?? "?";
+    if (s.by !== this.myId) {
+      this.remoteShots.push({ tick, shot: s });
+      this.remoteShots.sort((a, b) => a.tick - b.tick);
+      return;
+    }
+
+    const mine = this.myShots.get(s.seq);
+    this.myShots.delete(s.seq);
+    const c = this.combat;
+    if (mine) {
+      c.judged++;
+      if ((mine.clientHit ?? 0) === (s.hit ?? 0)) c.agreed++;
+    }
+    if (s.rw !== undefined) pushWindow(c.rewindMs, s.rw);
+    if (s.hit === undefined) return;
+
+    c.serverHits++;
+    this.lastHitAt = performance.now();
+    const server = { x: s.hx!, y: s.hy! };
+    const now = { x: s.nx!, y: s.ny! };
+    const client = mine?.seen.get(s.hit) ?? null;
+    if (client) pushWindow(c.hitboxError, Math.hypot(client.x - server.x, client.y - server.y));
+    pushWindow(c.victimMoved, Math.hypot(now.x - server.x, now.y - server.y));
+    this.hitboxes.push({ client, server, now, born: performance.now() });
   }
 
   private updateOverlay(): void {
@@ -196,6 +354,7 @@ class GameClient {
       ["Server refused inputs", s ? `${s.inputsRateLimited} rate-limited / ${s.inputsStale} stale` : "–"],
       ["Out-of-order snapshots", String(this.staleSnapshots)],
       ...this.interpRows(),
+      ...this.combatRows(),
       ["Netsim dropped out / in", `${sim.droppedOut} / ${sim.droppedIn}`],
       ["Players online", s ? String(s.players) : String(this.players.length)],
       ["FPS", String(this.fps)],
@@ -218,6 +377,33 @@ class GameClient {
       ["Late snapshots used", String(this.interp.stats.lateInserted)],
     ];
   }
+
+  private combatRows(): [string, string][] {
+    const c = this.combat;
+    const pct = (n: number, d: number) => (d === 0 ? "–" : `${Math.round((n / d) * 100)}%`);
+    const avg = (xs: number[]) => (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1);
+    return [
+      ["Lag compensation", this.settings.lagCompensation ? "on" : "off (server uses present positions)"],
+      ["Shots / server hits", `${c.fired} / ${c.serverHits} (${pct(c.serverHits, c.fired)})`],
+      ["Screen agreed with server", `${pct(c.agreed, c.judged)} of ${c.judged} shots`],
+      ["Server rewound (avg)", c.rewindMs.length ? `${avg(c.rewindMs)} ms` : "–"],
+      ["Your view vs server hitbox", c.hitboxError.length ? `${avg(c.hitboxError)} units avg` : "–"],
+      ["Victim had moved on by", c.victimMoved.length ? `${avg(c.victimMoved)} units avg` : "–"],
+    ];
+  }
+
+  private updateScoreboard(): void {
+    renderScoreboard(
+      document.querySelector("#scoreboard")!,
+      this.players.map((p) => ({ name: p.name, kills: p.k, deaths: p.d, mine: p.id === this.myId })),
+    );
+  }
+}
+
+/** Appends to a rolling window of the last STATS_WINDOW values. */
+function pushWindow(xs: number[], v: number): void {
+  xs.push(v);
+  if (xs.length > STATS_WINDOW) xs.shift();
 }
 
 /** The client has its own copy of the sim constants; warn loudly if they drift. */
@@ -227,7 +413,11 @@ function checkConfig(w: WelcomeMsg): void {
     w.arenaWidth === ARENA_WIDTH &&
     w.arenaHeight === ARENA_HEIGHT &&
     w.playerRadius === PLAYER_RADIUS &&
-    w.playerSpeed === PLAYER_SPEED;
+    w.playerSpeed === PLAYER_SPEED &&
+    w.maxHealth === MAX_HEALTH &&
+    w.fireCooldown === FIRE_COOLDOWN_CMDS &&
+    w.shotRange === SHOT_RANGE &&
+    w.respawnTicks === RESPAWN_TICKS;
   if (!ok) console.error("Client/server sim config mismatch", w);
 }
 
