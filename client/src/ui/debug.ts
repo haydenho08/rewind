@@ -50,15 +50,19 @@ export function mountNetPanel(root: HTMLElement, sim: NetworkSimulator): void {
   sync();
 }
 
-/** Checkboxes for the netcode techniques. Mutates `settings` in place and calls onChange. */
+type BoolKey = { [K in keyof NetcodeSettings]: NetcodeSettings[K] extends boolean ? K : never }[keyof NetcodeSettings];
+
+/** Toggles for the netcode techniques. Mutates `settings` in place and calls onChange. */
 export function mountNetcodePanel(root: HTMLElement, settings: NetcodeSettings, onChange: () => void): void {
-  const options: { key: keyof NetcodeSettings; label: string; hint: string }[] = [
+  const options: { key: BoolKey; label: string; hint: string; requires?: BoolKey }[] = [
     { key: "prediction", label: "Client-side prediction", hint: "move your player immediately" },
-    { key: "reconciliation", label: "Server reconciliation", hint: "replay unacked inputs on each snapshot" },
-    { key: "showServerGhost", label: "Show server ghost", hint: "outline = last authoritative position" },
+    { key: "reconciliation", label: "Server reconciliation", hint: "replay unacked inputs on each snapshot", requires: "prediction" },
+    { key: "interpolation", label: "Entity interpolation", hint: "draw others in the past, blended" },
+    { key: "extrapolation", label: "Extrapolate when starved", hint: "guess ahead ≤100 ms if snapshots run out", requires: "interpolation" },
+    { key: "showServerGhost", label: "Show server ghosts", hint: "outlines = latest raw snapshot positions" },
   ];
   root.innerHTML = `<h2>Netcode</h2>`;
-  const boxes: HTMLInputElement[] = [];
+  const boxes = new Map<BoolKey, HTMLInputElement>();
   for (const o of options) {
     const row = document.createElement("label");
     row.className = "check";
@@ -72,13 +76,30 @@ export function mountNetcodePanel(root: HTMLElement, settings: NetcodeSettings, 
       sync();
       onChange();
     });
-    boxes.push(box);
+    boxes.set(o.key, box);
     root.appendChild(row);
   }
-  // Reconciliation only means something when prediction is on.
-  const sync = () => {
-    boxes[1]!.disabled = !settings.prediction;
-  };
+
+  const delay = document.createElement("label");
+  delay.className = "slider";
+  delay.innerHTML = `<span class="name">Interpolation delay</span><span class="value"></span>
+    <input type="range" min="0" max="300" step="10">`;
+  const delayInput = delay.querySelector("input")!;
+  const delayValue = delay.querySelector<HTMLSpanElement>(".value")!;
+  delayInput.addEventListener("input", () => {
+    settings.interpDelayMs = Number(delayInput.value);
+    sync();
+    onChange();
+  });
+  root.appendChild(delay);
+
+  // A dependent option only means something when the technique it builds on is on.
+  function sync(): void {
+    for (const o of options) if (o.requires) boxes.get(o.key)!.disabled = !settings[o.requires];
+    delayInput.value = String(settings.interpDelayMs);
+    delayValue.textContent = `${settings.interpDelayMs} ms`;
+    delayInput.disabled = !settings.interpolation;
+  }
   sync();
 }
 

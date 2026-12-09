@@ -1,6 +1,7 @@
-import type { PlayerSnap } from "./net/protocol";
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS } from "./sim/config";
 import type { Vec } from "./sim/movement";
+
+export type DrawnPlayer = { id: number; name: string; x: number; y: number; mine: boolean };
 
 /** Draws the arena and players. World units are scaled to fit the canvas. */
 export class Renderer {
@@ -28,12 +29,12 @@ export class Renderer {
   }
 
   /**
-   * @param players  latest snapshot (other players are drawn exactly as the server sent them)
-   * @param myId     our player id
-   * @param local    where to draw OUR player (the predicted position), or null to use the snapshot
-   * @param ghost    optional outline of our last authoritative server position
+   * The renderer makes no netcode decisions: the client has already decided where each
+   * player should appear (predicted, interpolated or raw).
+   * @param players  what to draw this frame
+   * @param ghosts   dashed outlines at the latest raw snapshot positions (debug)
    */
-  draw(players: readonly PlayerSnap[], myId: number | null, local: Vec | null, ghost: Vec | null): void {
+  draw(players: readonly DrawnPlayer[], ghosts: readonly Vec[]): void {
     const { ctx, canvas } = this;
     const s = canvas.width / ARENA_WIDTH;
     ctx.setTransform(s, 0, 0, s, 0, 0);
@@ -53,21 +54,20 @@ export class Renderer {
     }
     ctx.stroke();
 
-    if (ghost) {
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#ff6b6b";
+    for (const g of ghosts) {
       ctx.beginPath();
-      ctx.arc(ghost.x, ghost.y, PLAYER_RADIUS, 0, Math.PI * 2);
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#ff6b6b";
+      ctx.arc(g.x, g.y, PLAYER_RADIUS, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
     }
+    ctx.setLineDash([]);
 
     ctx.textAlign = "center";
     ctx.font = "13px system-ui, sans-serif";
-    for (const snap of players) {
-      const mine = snap.id === myId;
-      const p = mine && local ? { ...snap, x: local.x, y: local.y } : snap;
+    for (const p of players) {
+      const mine = p.mine;
       ctx.beginPath();
       ctx.arc(p.x, p.y, PLAYER_RADIUS, 0, Math.PI * 2);
       ctx.fillStyle = colorFor(p.id);
