@@ -84,4 +84,7 @@ cd client; npm install; npm run dev   # client on http://localhost:5173 (proxies
 
 ## Status
 
-- Stage 1: in progress / see git log.
+- Stage 1: done (built, tested, verified in browser). Waiting for Hayden's go-ahead for Stage 2.
+- Client dev hook: in dev builds `window.lagless` is the client instance (handy for measuring).
+- Stopping the dev server: `gradlew :server:run` forks a JVM from the Gradle daemon, so stop it by
+  the PID listening on :8080 (main class `dev.lagless.server.Main`), never by killing all java.exe.
