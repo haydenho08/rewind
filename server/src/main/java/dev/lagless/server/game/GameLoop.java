@@ -150,7 +150,8 @@ public final class GameLoop implements Runnable {
             if (!playerBySession.isEmpty()) {
                 double tickRate = ticksInWindow * 1e9 / windowNanos;
                 byte[] stats = ServerMessages.stats(tickRate, tickNanosSum / 1e6 / ticksInWindow,
-                        tickNanosMax / 1e6, playerBySession.size());
+                        tickNanosMax / 1e6, playerBySession.size(),
+                        metrics.inputsRateLimited.sum(), metrics.inputsStale.sum());
                 for (Session s : playerBySession.keySet()) s.send(stats, true);
             }
             statsWindowStart = now;

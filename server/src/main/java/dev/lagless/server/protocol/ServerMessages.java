@@ -53,12 +53,20 @@ public final class ServerMessages {
         return bytes(n);
     }
 
-    public static byte[] stats(double tickRate, double tickMsAvg, double tickMsMax, int players) {
+    /**
+     * Once-a-second server health numbers for the debug overlay. {@code inputsRateLimited} and
+     * {@code inputsStale} are server-wide totals of inputs the server refused; each one is a
+     * guaranteed client misprediction, so they explain corrections the client sees.
+     */
+    public static byte[] stats(double tickRate, double tickMsAvg, double tickMsMax, int players,
+            long inputsRateLimited, long inputsStale) {
         ObjectNode n = obj("stats");
         n.put("tickRate", round2(tickRate));
         n.put("tickMsAvg", round2(tickMsAvg));
         n.put("tickMsMax", round2(tickMsMax));
         n.put("players", players);
+        n.put("inputsRateLimited", inputsRateLimited);
+        n.put("inputsStale", inputsStale);
         return bytes(n);
     }
 

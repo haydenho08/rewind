@@ -19,6 +19,15 @@ export type WelcomeMsg = {
 export type PlayerSnap = { id: number; name: string; x: number; y: number; seq: number };
 export type SnapshotMsg = { t: "snapshot"; tick: number; players: PlayerSnap[] };
 export type PongMsg = { t: "pong"; c: number };
-export type StatsMsg = { t: "stats"; tickRate: number; tickMsAvg: number; tickMsMax: number; players: number };
+export type StatsMsg = {
+  t: "stats";
+  tickRate: number;
+  tickMsAvg: number;
+  tickMsMax: number;
+  players: number;
+  /** Server-wide totals of inputs the server refused (each one causes a misprediction). */
+  inputsRateLimited: number;
+  inputsStale: number;
+};
 export type ErrorMsg = { t: "error"; msg: string };
 export type ServerMsg = WelcomeMsg | SnapshotMsg | PongMsg | StatsMsg | ErrorMsg;

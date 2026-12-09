@@ -41,7 +41,7 @@ applied.
 | `welcome`  | `id`, `tickRate`, `arenaWidth`, `arenaHeight`, `playerRadius`, `playerSpeed`             | Once, in reply to `join`      |
 | `snapshot` | `tick`, `players: [{id, name, x, y, seq}]`                                               | Every tick (30/s)            |
 | `pong`     | `c` (copied from the ping)                                                               | In reply to `ping`            |
-| `stats`    | `tickRate` (measured), `tickMsAvg`, `tickMsMax`, `players`                              | Once a second                |
+| `stats`    | `tickRate` (measured), `tickMsAvg`, `tickMsMax`, `players`, `inputsRateLimited`, `inputsStale` | Once a second |
 | `error`    | `msg`                                                                                   | After a rejected message      |
 
 - `snapshot.players[i].seq` is the last input sequence number the server applied for that
