@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LagLess</title>
+  </head>
+  <body>
+    <main>
+      <div id="stage">
+        <canvas id="game"></canvas>
+        <form id="join">
+          <h1>LagLess</h1>
+          <p>Stage 1: naive client. Move with WASD or the arrow keys.</p>
+          <input id="name" maxlength="16" pattern="[A-Za-z0-9 _\-]{1,16}" required autocomplete="off" />
+          <button type="submit">Join</button>
+        </form>
+      </div>
+      <aside>
+        <section id="overlay" class="panel"></section>
+        <section id="netsim" class="panel"></section>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
