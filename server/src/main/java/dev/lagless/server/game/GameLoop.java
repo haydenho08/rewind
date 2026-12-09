@@ -2,11 +2,13 @@ package dev.lagless.server.game;
 
 import dev.lagless.server.net.Session;
 import dev.lagless.server.protocol.ServerMessages;
+import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.SimConfig;
 import dev.lagless.sim.World;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
@@ -39,6 +41,8 @@ public final class GameLoop implements Runnable {
     // ---- Everything below is owned by the game-loop thread only. ----
     private final World world = new World();
     private final Map<Session, Integer> playerBySession = new HashMap<>();
+    /** One jitter buffer per player id (TreeMap: apply inputs in deterministic player order). */
+    private final Map<Integer, InputBuffer> inputBuffers = new TreeMap<>();
     private int nextPlayerId = 1;
 
     private long statsWindowStart;
@@ -89,8 +93,18 @@ public final class GameLoop implements Runnable {
     /** One simulation step. Package-private so tests can drive the loop without a thread. */
     void tick() {
         drainInbox();
+        applyBufferedInputs();
         world.advanceTick();
         broadcastSnapshot();
+    }
+
+    /** Each player consumes ~one input per tick from their jitter buffer (see InputBuffer). */
+    private void applyBufferedInputs() {
+        for (Map.Entry<Integer, InputBuffer> e : inputBuffers.entrySet()) {
+            for (InputCmd cmd : e.getValue().takeForTick()) {
+                if (!world.applyInput(e.getKey(), cmd)) metrics.inputsStale.increment();
+            }
+        }
     }
 
     private void drainInbox() {
@@ -114,6 +128,7 @@ public final class GameLoop implements Runnable {
         int id = nextPlayerId++;
         world.addPlayer(id, j.name());
         playerBySession.put(j.session(), id);
+        inputBuffers.put(id, new InputBuffer());
         j.session().send(ServerMessages.welcome(id), false);
         log.info("Player {} '{}' joined from {} ({} online)", id, j.name(), j.session(), playerBySession.size());
     }
@@ -121,14 +136,16 @@ public final class GameLoop implements Runnable {
     private void handleInput(GameEvent.Input in) {
         Integer id = playerBySession.get(in.session());
         if (id == null) return; // input before join, or after leave: ignore
-        // Stage 1: each input is applied as soon as the tick after it arrives.
-        if (!world.applyInput(id, in.cmd())) metrics.inputsStale.increment();
+        // Stage 3: queue it; applyBufferedInputs() consumes it at a steady pace.
+        int lastApplied = world.player(id).lastProcessedSeq();
+        if (!inputBuffers.get(id).offer(in.cmd(), lastApplied)) metrics.inputsStale.increment();
     }
 
     private void handleLeave(GameEvent.Leave l) {
         Integer id = playerBySession.remove(l.session());
         if (id != null) {
             world.removePlayer(id);
+            inputBuffers.remove(id);
             log.info("Player {} left ({} online)", id, playerBySession.size());
         }
     }

@@ -64,10 +64,17 @@ class GameLoopTest {
         loop.tick();
         double x0 = lastOfType(drain(ch), "snapshot").get("players").get(0).get("x").asDouble();
 
+        // Three inputs arrive at once (jitter). The input buffer applies them one per tick, so
+        // the player moves at a steady pace instead of jumping three steps in one tick.
         for (int seq = 1; seq <= 3; seq++) loop.submit(new GameEvent.Input(s, new InputCmd(seq, Keys.RIGHT)));
         loop.tick();
-
         JsonNode p = lastOfType(drain(ch), "snapshot").get("players").get(0);
+        assertEquals(x0 + SimConfig.PLAYER_SPEED * SimConfig.DT, p.get("x").asDouble(), 1e-9);
+        assertEquals(1, p.get("seq").asInt());
+
+        loop.tick();
+        loop.tick();
+        p = lastOfType(drain(ch), "snapshot").get("players").get(0);
         assertEquals(x0 + 3 * SimConfig.PLAYER_SPEED * SimConfig.DT, p.get("x").asDouble(), 1e-9);
         assertEquals(3, p.get("seq").asInt());
     }
