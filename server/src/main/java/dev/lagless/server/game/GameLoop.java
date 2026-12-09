@@ -2,10 +2,14 @@ package dev.lagless.server.game;
 
 import dev.lagless.server.net.Session;
 import dev.lagless.server.protocol.ServerMessages;
+import dev.lagless.sim.Hitscan;
 import dev.lagless.sim.InputCmd;
+import dev.lagless.sim.PlayerState;
 import dev.lagless.sim.SimConfig;
 import dev.lagless.sim.World;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.TreeMap;
@@ -44,6 +48,10 @@ public final class GameLoop implements Runnable {
     /** One jitter buffer per player id (TreeMap: apply inputs in deterministic player order). */
     private final Map<Integer, InputBuffer> inputBuffers = new TreeMap<>();
     private int nextPlayerId = 1;
+    /** Where everyone was over the last second, for rewinding shots (Stage 4). */
+    private final LagCompensator lagCompensator = new LagCompensator();
+    /** Shots resolved during the current tick, sent with this tick's snapshot. */
+    private final List<ShotEvent> shotsThisTick = new ArrayList<>();
 
     private long statsWindowStart;
     private int ticksInWindow;
@@ -95,16 +103,72 @@ public final class GameLoop implements Runnable {
         drainInbox();
         applyBufferedInputs();
         world.advanceTick();
+        lagCompensator.record(world); // same moment as the snapshot below
         broadcastSnapshot();
+        shotsThisTick.clear();
     }
 
-    /** Each player consumes ~one input per tick from their jitter buffer (see InputBuffer). */
+    /**
+     * Each player consumes ~one input per tick from their jitter buffer (see InputBuffer).
+     * Shots are resolved right as their command is applied, in player-id order, so if two
+     * players shoot each other in the same tick the lower id's shot lands first: a fixed,
+     * deterministic tie-break.
+     */
     private void applyBufferedInputs() {
         for (Map.Entry<Integer, InputBuffer> e : inputBuffers.entrySet()) {
             for (InputCmd cmd : e.getValue().takeForTick()) {
-                if (!world.applyInput(e.getKey(), cmd)) metrics.inputsStale.increment();
+                switch (world.applyInput(e.getKey(), cmd)) {
+                    case IGNORED -> metrics.inputsStale.increment();
+                    case FIRED -> resolveShot(e.getKey(), cmd);
+                    case APPLIED -> { }
+                }
             }
         }
+    }
+
+    /**
+     * Hitscan with lag compensation. The shooter fires from their present position; the
+     * targets are put back where the shooter's screen showed them (see LagCompensator).
+     */
+    private void resolveShot(int shooterId, InputCmd cmd) {
+        PlayerState shooter = world.player(shooterId);
+        long latest = world.tick(); // newest snapshot the client could have seen
+        List<Hitscan.Target> targets = null;
+        double rewindMs = Double.NaN;
+        if (cmd.hasViewTick()) {
+            double view = LagCompensator.clampViewTick(cmd.viewTick(), latest);
+            targets = lagCompensator.targetsAt(view);
+            if (targets != null) rewindMs = (latest - view) * 1000.0 / SimConfig.TICK_RATE;
+        }
+        if (targets == null) targets = presentTargets(); // no view tick: no compensation
+        // Whoever was hit must still be in the game and alive NOW: a shot can't hurt a player
+        // who already left or went down this tick (it flies on to whoever is behind them).
+        targets.removeIf(t -> {
+            PlayerState now = world.player(t.id());
+            return now == null || !now.alive();
+        });
+
+        Hitscan.Hit hit = Hitscan.trace(shooter.x(), shooter.y(), cmd.aim(), SimConfig.SHOT_RANGE, shooterId, targets);
+        double dist = hit == null ? SimConfig.SHOT_RANGE : hit.distance();
+        double x2 = shooter.x() + Math.cos(cmd.aim()) * dist;
+        double y2 = shooter.y() + Math.sin(cmd.aim()) * dist;
+        if (hit == null) {
+            shotsThisTick.add(new ShotEvent(latest + 1, shooterId, cmd.seq(), shooter.x(), shooter.y(), x2, y2,
+                    0, false, rewindMs, 0, 0, 0, 0));
+            return;
+        }
+        Hitscan.Target seen = targets.stream().filter(t -> t.id() == hit.targetId()).findFirst().orElseThrow();
+        PlayerState victim = world.player(hit.targetId());
+        boolean kill = world.applyHit(shooterId, victim.id());
+        shotsThisTick.add(new ShotEvent(latest + 1, shooterId, cmd.seq(), shooter.x(), shooter.y(), x2, y2,
+                victim.id(), kill, rewindMs, seen.x(), seen.y(), victim.x(), victim.y()));
+        if (kill) log.info("Player {} eliminated player {}", shooterId, victim.id());
+    }
+
+    private List<Hitscan.Target> presentTargets() {
+        List<Hitscan.Target> out = new ArrayList<>();
+        for (PlayerState p : world.players()) if (p.alive()) out.add(new Hitscan.Target(p.id(), p.x(), p.y()));
+        return out;
     }
 
     private void drainInbox() {
@@ -152,7 +216,7 @@ public final class GameLoop implements Runnable {
 
     private void broadcastSnapshot() {
         if (playerBySession.isEmpty()) return;
-        byte[] snapshot = ServerMessages.snapshot(world); // encoded once, shared by everyone
+        byte[] snapshot = ServerMessages.snapshot(world, shotsThisTick); // encoded once, shared by everyone
         for (Session s : playerBySession.keySet()) {
             if (!s.send(snapshot, true)) metrics.snapshotsDropped.increment();
         }

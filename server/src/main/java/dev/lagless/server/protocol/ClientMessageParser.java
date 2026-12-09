@@ -48,7 +48,27 @@ public final class ClientMessageParser {
         int keys = requireInt(root, "keys");
         if (seq < 1) throw new ProtocolException("seq must be >= 1");
         if (!Keys.isValid(keys)) throw new ProtocolException("invalid keys bitmask");
-        return new ClientMessage.Input(new InputCmd(seq, keys));
+        if (!Keys.has(keys, Keys.FIRE)) return new ClientMessage.Input(new InputCmd(seq, keys));
+
+        // Firing: 'aim' is required, 'view' (lag compensation) optional. Ranges are checked
+        // here; the game loop additionally clamps 'view' to its rewind window.
+        double aim = requireNumber(root, "aim");
+        if (aim < -Math.PI || aim > Math.PI) throw new ProtocolException("'aim' must be in [-pi, pi]");
+        double view = Double.NaN;
+        if (root.has("view")) {
+            view = requireNumber(root, "view");
+            if (view < 0) throw new ProtocolException("'view' must be >= 0");
+        }
+        return new ClientMessage.Input(new InputCmd(seq, keys, aim, view));
+    }
+
+    /** Requires a finite JSON number (integer or decimal). */
+    private static double requireNumber(JsonNode root, String field) throws ProtocolException {
+        JsonNode v = root.get(field);
+        if (v == null || !v.isNumber() || !Double.isFinite(v.asDouble())) {
+            throw new ProtocolException("'" + field + "' must be a finite number");
+        }
+        return v.asDouble();
     }
 
     private static ClientMessage parsePing(JsonNode root) throws ProtocolException {

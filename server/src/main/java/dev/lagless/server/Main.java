@@ -19,7 +19,7 @@ public final class Main {
 
         // Warm up: load and initialise Jackson + message classes now, not on the game thread
         // in the middle of a tick (first use costs ~200 ms of class loading).
-        ServerMessages.snapshot(new World());
+        ServerMessages.snapshot(new World(), java.util.List.of());
 
         ServerMetrics metrics = new ServerMetrics();
         GameLoop game = new GameLoop(metrics);
