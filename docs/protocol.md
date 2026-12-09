@@ -10,14 +10,25 @@ Coordinates are world units: the arena is 1200 × 800, origin top-left, y grows 
 | `t`     | Fields                         | Rules (enforced by `ClientMessageParser`)                                  |
 |---------|--------------------------------|-----------------------------------------------------------------------------|
 | `join`  | `name: string`                 | Trimmed; 1–16 chars of `A-Z a-z 0-9 space _ -`. Only once per connection.   |
-| `input` | `seq: int`, `keys: int`        | `seq` ≥ 1, a 32-bit integer; `keys` a bitmask using only bits 0–3. Only after `join`. |
+| `input` | `seq: int`, `keys: int`, `aim?: number`, `view?: number` | `seq` ≥ 1, a 32-bit integer; `keys` a bitmask using only bits 0–4. If the fire bit is set, `aim` is required (radians, in [-π, π]) and `view` is optional (finite, ≥ 0). Only after `join`. |
 | `ping`  | `c: number`                    | Finite number (the client's clock). Echoed back unchanged.                 |
 
-`keys` bits: `1` = up, `2` = down, `4` = left, `8` = right.
+`keys` bits: `1` = up, `2` = down, `4` = left, `8` = right, `16` = fire.
+
+**Shooting (Stage 4).** A command with the fire bit fires a hitscan shot at angle `aim` from
+the player's position *after* that command's movement, if the player is alive and their fire
+cooldown is ready (6 commands since the last shot = 5 shots/s, counted in commands the server
+applied). `view` is the fractional server tick at which the client was drawing other players
+(its interpolation render time). The server rewinds the other players to that moment before
+testing the hit: lag compensation. It clamps `view` to at most 15 ticks (500 ms) behind its
+newest snapshot. Without `view` the shot is tested against present positions.
 
 **One input = one tick.** The client sends one `input` every 1/30 s with the keys held during
 that tick. The server moves the player for exactly one fixed timestep (1/30 s) per input, so a
 client cannot claim a longer duration to move faster.
+
+The server queues inputs per player and applies about one per tick (a jitter buffer, Stage
+3): two per tick when more than 2 are waiting, at most 16 queued.
 
 `seq` must increase. The server ignores any input whose `seq` is ≤ the last one it applied
 (duplicates, reordered or replayed messages). Gaps are allowed: a lost input is just never
@@ -38,14 +49,24 @@ applied.
 
 | `t`        | Fields                                                                                  | When                         |
 |------------|-----------------------------------------------------------------------------------------|------------------------------|
-| `welcome`  | `id`, `tickRate`, `arenaWidth`, `arenaHeight`, `playerRadius`, `playerSpeed`             | Once, in reply to `join`      |
-| `snapshot` | `tick`, `players: [{id, name, x, y, seq}]`                                               | Every tick (30/s)            |
+| `welcome`  | `id`, `tickRate`, `arenaWidth`, `arenaHeight`, `playerRadius`, `playerSpeed`, `maxHealth`, `fireCooldown`, `shotRange`, `respawnTicks` | Once, in reply to `join`      |
+| `snapshot` | `tick`, `players: [{id, name, x, y, seq, hp, k, d}]`, `shots?: [...]`                    | Every tick (30/s)            |
 | `pong`     | `c` (copied from the ping)                                                               | In reply to `ping`            |
 | `stats`    | `tickRate` (measured), `tickMsAvg`, `tickMsMax`, `players`, `inputsRateLimited`, `inputsStale` | Once a second |
 | `error`    | `msg`                                                                                   | After a rejected message      |
 
 - `snapshot.players[i].seq` is the last input sequence number the server applied for that
   player. Stage 2 uses it for server reconciliation.
+- `hp` is health (0 = down; a player respawns 60 ticks = 2 s later at full health), `k` and
+  `d` are kills and deaths.
+- `shots` (only present if any shot was resolved this tick): `{by, seq, x1, y1, x2, y2, rw?,
+  hit?, kill?, hx?, hy?, nx?, ny?}`. `by`/`seq` identify the shooter and the command that
+  fired; `x1,y1 → x2,y2` is the tracer (to the hit point, or full range on a miss); `rw` is how
+  many ms the targets were rewound (absent: not lag-compensated). On a hit: `hit` = victim id,
+  `kill` = whether it eliminated them, `hx,hy` = the victim's rewound position (what the
+  shooter saw), `nx,ny` = where the victim really was on the server at that moment. Shots are
+  events: if a snapshot is lost, so are its shots (health, being state, is correct again in
+  the next snapshot).
 - `tick` increases by 1 every tick. Clients drop any snapshot whose `tick` is not newer than
   the last one they saw.
 - Snapshots and stats may be dropped for a slow client (one whose outbound buffer is over
