@@ -90,10 +90,14 @@ cd client; npm test                   # Vitest: prediction/reconciliation + move
 
 ## Status
 
-- Stage 1: done. Stage 2: done on branch `stage-2-prediction` (not merged, not pushed).
-  Waiting for Hayden's go-ahead for Stage 3. Open idea: Valve-style input redundancy
+- Stage 1: done. Stage 2: done on branch `stage-2-prediction`. Stage 3: done on branch
+  `stage-3-interpolation` (branched from stage 2). Neither merged into main nor pushed.
+  Waiting for Hayden's go-ahead for Stage 4. Open idea: Valve-style input redundancy
   (`cl_cmdbackup`: each input message carries the last few commands) — rate-limit NEW commands,
   not messages, or it becomes a speed hack.
+- Bots: `cd client; npm run bot -- N`. Stopping a bot task can leave the `node scripts/bot.mjs`
+  process running (same as the Gradle server); check for stale bots by PID before measuring,
+  and pick the newest player id when several bots share a name.
 - Client dev hook: in dev builds `window.lagless` is the client instance (handy for measuring).
 - Stopping the dev server: `gradlew :server:run` forks a JVM from the Gradle daemon, so stop it by
   the PID listening on :8080 (main class `dev.lagless.server.Main`), never by killing all java.exe.

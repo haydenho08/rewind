@@ -4,11 +4,13 @@ A real-time multiplayer browser arena (top-down 2D, move + shoot) built to show 
 authoritative Java/Netty server, client-side prediction, server reconciliation, entity
 interpolation and lag compensation, plus load testing with measured numbers.
 
-> Status: **Stage 2 of 6** done: client-side prediction + server reconciliation.
-> Walkthroughs: [Stage 1](docs/stage-1.md) · [Stage 2](docs/stage-2.md).
+> Status: **Stage 3 of 6** done: prediction, reconciliation and entity interpolation.
+> Walkthroughs: [Stage 1](docs/stage-1.md) · [Stage 2](docs/stage-2.md) · [Stage 3](docs/stage-3.md).
 
-At 150 ms simulated RTT, keypress-to-movement goes from **~207 ms** (naive) to **0–32 ms**
-(predicted), with client and server movement proven bit-identical by shared test vectors.
+- At 150 ms simulated RTT, keypress-to-movement goes from **~207 ms** (naive) to **0–32 ms**
+  (predicted), with client and server movement proven bit-identical by shared test vectors.
+- Other players are interpolated: frozen frames drop from **51–71%** (raw snapshots) to **0%**
+  under simulated jitter and loss, helped by a server-side input jitter buffer.
 
 ## Run it locally (Windows / PowerShell)
 
@@ -24,8 +26,13 @@ Then, in a second terminal:
 cd client; npm install; npm run dev
 ```
 
-Open http://localhost:5173 (open two windows to see multiplayer). Use the **Network
-simulator** panel to add latency, jitter and packet loss.
+Open http://localhost:5173. Use the **Network simulator** panel to add latency, jitter and
+packet loss, and the **Netcode** panel to switch each technique on and off. For other players
+to watch, run walking bots (or open a second window):
+
+```powershell
+cd client; npm run bot -- 2
+```
 
 Run the tests:
 
@@ -51,7 +58,7 @@ cd client; npm test
 
 1. ✅ Authoritative server, naive client, network simulator
 2. ✅ Client-side prediction + server reconciliation
-3. Entity interpolation
+3. ✅ Entity interpolation
 4. Shooting + lag compensation
 5. Binary protocol, delta snapshots, rooms, load testing
 6. CI, deployment, benchmarks, demo
