@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
-    "bot": "node scripts/bot.mjs"
+    "bot": "node scripts/bot.ts"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

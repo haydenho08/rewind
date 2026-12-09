@@ -1,16 +1,13 @@
-// Wire protocol (JSON until Stage 5). The full spec with rules lives in docs/protocol.md.
+// Wire protocol. Inputs and snapshots are binary (net/codec.ts); the rare control messages are
+// JSON. The full spec lives in docs/protocol.md. The full spec with rules lives in docs/protocol.md.
 
 // ---- client -> server ----
 export type JoinMsg = { t: "join"; name: string };
 /** One command. `aim` (radians) is required when keys has FIRE; `view` (render tick seen) asks for lag compensation. */
 export type WireCmd = { seq: number; keys: number; aim?: number; view?: number };
-/**
- * Input redundancy (Valve's cl_cmdbackup): the newest command last, preceded by up to 3
- * recent ones repeated, so a lost message is covered by the next one.
- */
-export type InputMsg = { t: "input"; cmds: WireCmd[] };
 export type PingMsg = { t: "ping"; c: number };
-export type ClientMsg = JoinMsg | InputMsg | PingMsg;
+/** JSON control messages. Inputs are binary: see encodeInput in net/codec.ts. */
+export type ClientMsg = JoinMsg | PingMsg;
 
 // ---- server -> client ----
 export type WelcomeMsg = {
@@ -25,9 +22,10 @@ export type WelcomeMsg = {
   fireCooldown: number;
   shotRange: number;
   respawnTicks: number;
+  positionScale: number;
 };
 /** hp = health (0 = down, waiting to respawn), k = kills, d = deaths. */
-export type PlayerSnap = { id: number; name: string; x: number; y: number; seq: number; hp: number; k: number; d: number };
+export type PlayerSnap = { id: number; name: string; x: number; y: number; hp: number; k: number; d: number };
 /**
  * A shot the server resolved this tick. x1,y1 -> x2,y2 is the tracer. rw = ms the targets were
  * rewound (absent: not lag-compensated). On a hit: hit = victim id, hx,hy = victim's position
@@ -48,7 +46,20 @@ export type ShotSnap = {
   nx?: number;
   ny?: number;
 };
-export type SnapshotMsg = { t: "snapshot"; tick: number; players: PlayerSnap[]; shots?: ShotSnap[] };
+/**
+ * A decoded binary snapshot. `ack` is the last of OUR input seqs the server applied (it's in
+ * the per-client header, Stage 5). `baseline` is the tick it was delta-encoded against (0 =
+ * full), `bytes` its size on the wire.
+ */
+export type SnapshotMsg = {
+  t: "snapshot";
+  tick: number;
+  baseline: number;
+  ack: number;
+  players: PlayerSnap[];
+  shots: ShotSnap[];
+  bytes: number;
+};
 export type PongMsg = { t: "pong"; c: number };
 export type StatsMsg = {
   t: "stats";

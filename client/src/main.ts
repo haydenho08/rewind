@@ -16,6 +16,7 @@ import {
   MAX_HEALTH,
   PLAYER_RADIUS,
   PLAYER_SPEED,
+  POSITION_SCALE,
   RESPAWN_TICKS,
   SHOT_RANGE,
   TICK_RATE,
@@ -69,6 +70,10 @@ class GameClient {
   private lastTick = -1;
   private staleSnapshots = 0;
   private seq = 0;
+  /** The last of our input seqs the server has applied (from each snapshot's header). */
+  private lastAck = 0;
+  /** Snapshot sizes over the last second, full vs delta (Stage 5). */
+  private snapshotSizes: { t: number; bytes: number; full: boolean }[] = [];
   /** The last few commands sent, oldest first, repeated in the next messages. */
   private recentCmds: WireCmd[] = [];
   private rttMs: number | null = null;
@@ -223,6 +228,8 @@ class GameClient {
         }
         this.lastTick = m.tick;
         this.players = m.players;
+        this.lastAck = m.ack;
+        this.snapshotSizes.push({ t: performance.now(), bytes: m.bytes, full: m.baseline === 0 });
         const me = m.players.find((p) => p.id === this.myId);
         if (me) {
           this.myServerPos = { x: me.x, y: me.y };
@@ -231,7 +238,7 @@ class GameClient {
           if (alive && !this.alive) this.cooldown = 0; // the server resets it on respawn
           this.alive = alive;
           // Server reconciliation: `me.seq` is the last of our inputs the server applied.
-          this.predictor.onServerState(this.myServerPos, me.seq, alive);
+          this.predictor.onServerState(this.myServerPos, m.ack, alive);
         }
         break;
       }
@@ -271,7 +278,9 @@ class GameClient {
     if (firing) {
       // The server moves us by this command first, then fires from there: aim from the same spot.
       const from = step(pos.x, pos.y, keys, DT);
-      const aim = Math.atan2(aimAt.y - from.y, aimAt.x - from.x);
+      // Rounded to float32 now, because that's what goes on the wire: our predicted tracer and
+      // the server's shot then use the identical angle.
+      const aim = Math.fround(Math.atan2(aimAt.y - from.y, aimAt.x - from.x));
       wire.aim = aim;
       // Lag compensation: tell the server which moment we were looking at.
       if (this.settings.lagCompensation) wire.view = Math.max(0, this.viewTick());
@@ -280,7 +289,7 @@ class GameClient {
     // Input redundancy: if the message carrying a command is lost, the next one carries it
     // again. The server keeps only seqs it hasn't seen, so repeats are harmless.
     const backups = this.settings.inputRedundancy ? this.recentCmds : [];
-    this.conn.send({ t: "input", cmds: [...backups, wire] });
+    this.conn.sendInput([...backups, wire]);
     this.recentCmds = [...this.recentCmds, wire].slice(-REDUNDANT_CMDS);
     // Client-side prediction: don't wait for the server, apply it to ourselves now.
     this.predictor.applyLocalInput(cmd);
@@ -339,8 +348,12 @@ class GameClient {
   }
 
   private updateOverlay(): void {
-    const me = this.players.find((p) => p.id === this.myId);
-    const acked = me?.seq ?? 0;
+    const acked = this.lastAck;
+    const now = performance.now();
+    this.snapshotSizes = this.snapshotSizes.filter((s) => s.t >= now - 1000);
+    const sizes = this.snapshotSizes;
+    const avgBytes = sizes.length ? Math.round(sizes.reduce((a, s) => a + s.bytes, 0) / sizes.length) : 0;
+    const fulls = sizes.filter((s) => s.full).length;
     const s = this.serverStats;
     const sim = this.conn.sim;
     const pred = this.predictor;
@@ -356,7 +369,9 @@ class GameClient {
       ["Server tick rate", s ? `${s.tickRate.toFixed(1)} /s` : "–"],
       ["Server tick time", s ? `${s.tickMsAvg.toFixed(2)} avg / ${s.tickMsMax.toFixed(2)} max ms` : "–"],
       ["Msgs out / in", `${this.conn.sentRate.perSecond()} / ${this.conn.recvRate.perSecond()} per s`],
-      ["Bandwidth in", `${(this.conn.bytesInPerSecond() / 1024).toFixed(1)} KB/s`],
+      ["Bandwidth in / out", `${(this.conn.bytesInPerSecond() / 1024).toFixed(1)} / ${(this.conn.bytesOutPerSecond() / 1024).toFixed(1)} KB/s`],
+      ["Snapshot size (avg 1 s)", `${avgBytes} B, ${sizes.length - fulls} delta / ${fulls} full`],
+      ["Undecodable deltas", `${this.conn.snapshots.undecodable} (baseline lost)`],
       ["Inputs not yet acked", `${pred.pendingCount}  (sent #${this.seq}, server at #${acked})`],
       ["Prediction corrections", `${pred.corrections}  (last ${pred.lastCorrection.toFixed(2)} units)`],
       ["Server refused inputs", s ? `${s.inputsRateLimited} rate-limited / ${s.inputsStale} stale` : "–"],
@@ -425,7 +440,8 @@ function checkConfig(w: WelcomeMsg): void {
     w.maxHealth === MAX_HEALTH &&
     w.fireCooldown === FIRE_COOLDOWN_CMDS &&
     w.shotRange === SHOT_RANGE &&
-    w.respawnTicks === RESPAWN_TICKS;
+    w.respawnTicks === RESPAWN_TICKS &&
+    w.positionScale === POSITION_SCALE;
   if (!ok) console.error("Client/server sim config mismatch", w);
 }
 
