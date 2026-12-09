@@ -1,0 +1,87 @@
+# LagLess — project memory
+
+LagLess is a real-time multiplayer browser game (top-down 2D arena: move + shoot) built by
+Hayden Ho (first-year Software Engineering, York University) as a resume project for
+Summer 2027 SWE internships. **The game stays simple; the point is the netcode**: an
+authoritative Java server with client-side prediction, server reconciliation, entity
+interpolation, lag compensation, and load testing with measured numbers.
+
+## How we work (read this first)
+
+- We build in **stages**. After each stage, STOP and walk Hayden through what was built and
+  why, like a professor: name the concepts and the interview questions they answer.
+  **Do not start the next stage until Hayden says so.**
+- Hayden must be able to explain every design choice in an interview. Prefer clear,
+  well-commented code over clever code. Explain trade-offs, not just choices.
+- Use the terminology of Gabriel Gambetta's "Fast-Paced Multiplayer" series and Valve's
+  "Source Multiplayer Networking" article (tick, snapshot, usercmd/input, client-side
+  prediction, server reconciliation, entity interpolation, lag compensation, etc.).
+- Each stage gets a short teaching walkthrough in `docs/stage-N.md`.
+- Actually run things: build with Gradle, run tests until they pass, start the server and
+  client and check them end to end before calling a stage done.
+
+## Git rules
+
+- Commit as **Hayden Ho <hydnho@gmail.com>** (set with `git config` in this repo) so
+  commits count on Hayden's GitHub contribution graph. GitHub username: `haydenho08`.
+- **Never add `Co-Authored-By` or any Claude/AI attribution lines** to commit messages.
+- Make small, meaningful commits (one idea per commit, imperative subject line).
+- **Ask Hayden before creating a remote repo or pushing to one.**
+
+## Tech stack
+
+- Server: Java 21, Netty (WebSocket), Gradle (wrapper checked in), JUnit 5
+- Client: TypeScript + HTML Canvas (Vite), no game engine
+- Protocol: documented in `docs/protocol.md`. JSON until Stage 5, then binary.
+
+## Stages
+
+1. **Foundation (deliberately naive)** — fixed-timestep server loop (30 ticks/s) owns all
+   state; clients send only inputs (keys + sequence number) and draw whatever the server
+   sends. Join/move/leave. Network condition simulator (latency, jitter, loss) with a debug
+   panel; debug overlay with ping, tick rate, messages/sec.
+2. **Client-side prediction + server reconciliation** — own player moves instantly; on each
+   authoritative state, replay unacknowledged inputs. Shared deterministic movement
+   simulation (client and server agree). Tests for reconciliation.
+3. **Entity interpolation** — other players render slightly in the past, interpolated
+   between snapshots. Handle late and missing snapshots.
+4. **Gameplay + lag compensation** — shooting, health, respawn, scoreboard. Server rewinds
+   other players to what the shooter saw (short history buffer). Explain the fairness
+   trade-off ("shot around the corner").
+5. **Performance + scale** — binary protocol, delta snapshots, multiple rooms. Headless Java
+   bot client + load test: max players per room/server, CPU time per tick, bandwidth per
+   player. Numbers go in the README.
+6. **Polish** — GitHub Actions CI, deploy (cheap WebSocket-friendly hosting), resume-ready
+   README with Mermaid architecture diagram, side-by-side GIFs (naive vs predicted vs
+   interpolated at 150 ms), benchmarks, live demo link.
+
+## Engineering standards
+
+- The game simulation (`sim/`) is **pure and deterministic**, has no networking or
+  threading code, and is unit-tested.
+- Server ticks **never block on I/O**. Netty event loops do all socket I/O and parsing; the
+  single game-loop thread owns all game state. Data crosses between them only through a
+  concurrent queue (inbound) and Netty's thread-safe `writeAndFlush` (outbound).
+- **Never trust the client**: validate every client message on the server, and rate-limit
+  inputs.
+
+## Layout
+
+```
+sim/      pure deterministic game simulation (no deps)            — Java
+server/   Netty WebSocket server, game loop, protocol, validation — Java
+client/   Vite + TypeScript canvas client, network simulator      — TS
+docs/     protocol.md, stage-N.md teaching walkthroughs
+```
+
+## Commands (PowerShell, from repo root)
+
+```powershell
+.\gradlew.bat build              # compile + run all Java tests
+.\gradlew.bat :server:run        # start server on :8080 (PORT env var overrides)
+cd client; npm install; npm run dev   # client on http://localhost:5173 (proxies /ws)
+```
+
+## Status
+
+- Stage 1: in progress / see git log.
