@@ -61,10 +61,12 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
             case ClientMessage.Input in -> {
                 if (!session.joined) {
                     violation("input before join");
-                } else if (!session.inputLimiter.tryTake(now)) {
-                    metrics.inputsRateLimited.increment(); // silently drop, don't kick
+                } else if (!session.inputMessageLimiter.tryTake(now)) {
+                    metrics.inputsRateLimited.add(in.cmds().size()); // silently drop, don't kick
                 } else {
-                    game.submit(new GameEvent.Input(session, in.cmd()));
+                    Session.NewCommands n = session.takeNewCommands(in.cmds(), now);
+                    if (n.rateLimited() > 0) metrics.inputsRateLimited.add(n.rateLimited());
+                    for (var cmd : n.accepted()) game.submit(new GameEvent.Input(session, cmd));
                 }
             }
             case ClientMessage.Ping p -> {

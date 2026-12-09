@@ -1,6 +1,7 @@
 package dev.lagless.server.protocol;
 
 import dev.lagless.sim.InputCmd;
+import java.util.List;
 
 /**
  * A client-to-server message that has already been parsed AND validated. Code past the
@@ -9,7 +10,16 @@ import dev.lagless.sim.InputCmd;
 public sealed interface ClientMessage {
     record Join(String name) implements ClientMessage {}
 
-    record Input(InputCmd cmd) implements ClientMessage {}
+    /**
+     * One or more input commands, oldest first, seqs strictly increasing. The last one is new;
+     * the others are copies of recently sent commands (input redundancy, like Valve's
+     * cl_cmdbackup), so a lost message costs nothing as long as a later one arrives.
+     */
+    record Input(List<InputCmd> cmds) implements ClientMessage {
+        public Input {
+            cmds = List.copyOf(cmds);
+        }
+    }
 
     /** Echoed straight back as a pong so the client can measure round-trip time. */
     record Ping(double clientTime) implements ClientMessage {}

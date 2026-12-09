@@ -1,8 +1,11 @@
 package dev.lagless.server.net;
 
+import dev.lagless.sim.InputCmd;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * One WebSocket connection.
@@ -13,10 +16,18 @@ import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
  * {@link #send}, which is safe from any thread.
  */
 public final class Session {
-    /** Inputs: refill a little above the 30 Hz tick rate to absorb client clock drift. */
+    /**
+     * NEW input commands: refill a little above the 30 Hz tick rate to absorb client clock
+     * drift. Counted per new command, not per message: with input redundancy each message
+     * carries up to 4 commands, and charging per message would let a client send 4 new
+     * commands at a time, moving 4x faster (a speed hack).
+     */
     static final double INPUT_RATE = 32;
     /** Burst size: absorbs inputs bunched together by jitter (16 inputs ~ 530 ms). */
     static final double INPUT_BURST = 16;
+    /** Input MESSAGES, limited separately so a flood of all-repeat messages can't burn CPU. */
+    static final double INPUT_MSG_RATE = 32;
+    static final double INPUT_MSG_BURST = 16;
     /** Control messages (join, ping): rare, so a tight limit. */
     static final double CONTROL_RATE = 5;
     static final double CONTROL_BURST = 5;
@@ -25,14 +36,45 @@ public final class Session {
 
     private final Channel channel;
     final TokenBucket inputLimiter;
+    final TokenBucket inputMessageLimiter;
     final TokenBucket controlLimiter;
+    /** Highest command seq accepted from this client; anything at or below is a repeat. */
+    private int highestSeq;
     int violations;
     boolean joined;
 
     public Session(Channel channel, long nowNanos) {
         this.channel = channel;
         this.inputLimiter = new TokenBucket(INPUT_RATE, INPUT_BURST, nowNanos);
+        this.inputMessageLimiter = new TokenBucket(INPUT_MSG_RATE, INPUT_MSG_BURST, nowNanos);
         this.controlLimiter = new TokenBucket(CONTROL_RATE, CONTROL_BURST, nowNanos);
+    }
+
+    /** What {@link #takeNewCommands} kept, and how many new commands it refused. */
+    public record NewCommands(List<InputCmd> accepted, int rateLimited) {}
+
+    /**
+     * Input redundancy, server side: keeps only commands we haven't seen yet (seq above the
+     * highest accepted so far), charging one rate-limit token for each. Repeats are free and
+     * dropped here, so the game loop sees each command once. If the bucket runs dry, the rest
+     * are refused WITHOUT being marked as seen: their copies in the client's next message can
+     * still get in once tokens refill.
+     *
+     * <p>Event-loop thread only, like the other fields.
+     */
+    public NewCommands takeNewCommands(List<InputCmd> cmds, long nowNanos) {
+        List<InputCmd> accepted = new ArrayList<>(cmds.size());
+        int refused = 0;
+        for (InputCmd c : cmds) {
+            if (c.seq() <= highestSeq) continue; // a repeat (or stale): already have it
+            if (refused > 0 || !inputLimiter.tryTake(nowNanos)) {
+                refused++;
+                continue;
+            }
+            highestSeq = c.seq();
+            accepted.add(c);
+        }
+        return new NewCommands(accepted, refused);
     }
 
     /**

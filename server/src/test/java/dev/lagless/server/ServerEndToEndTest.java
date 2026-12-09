@@ -104,7 +104,7 @@ class ServerEndToEndTest {
         double x0 = c.await(type("snapshot")).get("players").get(0).get("x").asDouble();
 
         for (int seq = 1; seq <= 10; seq++) {
-            c.send("{\"t\":\"input\",\"seq\":" + seq + ",\"keys\":" + Keys.RIGHT + "}");
+            c.send("{\"t\":\"input\",\"cmds\":[{\"seq\":" + seq + ",\"keys\":" + Keys.RIGHT + "}]}");
         }
         JsonNode me = c.await(m -> type("snapshot").test(m)
                 && m.get("players").get(0).get("seq").asInt() == 10).get("players").get(0);

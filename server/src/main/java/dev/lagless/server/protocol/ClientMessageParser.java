@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.Keys;
 import dev.lagless.sim.SimConfig;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -18,6 +20,9 @@ public final class ClientMessageParser {
 
     /** Hard cap on message size, checked before parsing (the WebSocket layer also caps frames). */
     public static final int MAX_MESSAGE_CHARS = 512;
+
+    /** Commands per input message: the new one plus up to 3 recent ones repeated. */
+    public static final int MAX_CMDS_PER_INPUT = 4;
 
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9 _\\-]{1," + SimConfig.MAX_NAME_LENGTH + "}");
 
@@ -44,11 +49,29 @@ public final class ClientMessageParser {
     }
 
     private static ClientMessage parseInput(JsonNode root) throws ProtocolException {
+        JsonNode arr = root.get("cmds");
+        if (arr == null || !arr.isArray()) throw new ProtocolException("input needs an array 'cmds'");
+        if (arr.isEmpty() || arr.size() > MAX_CMDS_PER_INPUT) {
+            throw new ProtocolException("'cmds' must hold 1-" + MAX_CMDS_PER_INPUT + " commands");
+        }
+        List<InputCmd> cmds = new ArrayList<>(arr.size());
+        for (JsonNode c : arr) {
+            if (!c.isObject()) throw new ProtocolException("each command must be an object");
+            InputCmd cmd = parseCommand(c);
+            if (!cmds.isEmpty() && cmd.seq() <= cmds.get(cmds.size() - 1).seq()) {
+                throw new ProtocolException("command seqs must strictly increase");
+            }
+            cmds.add(cmd);
+        }
+        return new ClientMessage.Input(cmds);
+    }
+
+    private static InputCmd parseCommand(JsonNode root) throws ProtocolException {
         int seq = requireInt(root, "seq");
         int keys = requireInt(root, "keys");
         if (seq < 1) throw new ProtocolException("seq must be >= 1");
         if (!Keys.isValid(keys)) throw new ProtocolException("invalid keys bitmask");
-        if (!Keys.has(keys, Keys.FIRE)) return new ClientMessage.Input(new InputCmd(seq, keys));
+        if (!Keys.has(keys, Keys.FIRE)) return new InputCmd(seq, keys);
 
         // Firing: 'aim' is required, 'view' (lag compensation) optional. Ranges are checked
         // here; the game loop additionally clamps 'view' to its rewind window.
@@ -59,7 +82,7 @@ public final class ClientMessageParser {
             view = requireNumber(root, "view");
             if (view < 0) throw new ProtocolException("'view' must be >= 0");
         }
-        return new ClientMessage.Input(new InputCmd(seq, keys, aim, view));
+        return new InputCmd(seq, keys, aim, view);
     }
 
     /** Requires a finite JSON number (integer or decimal). */
