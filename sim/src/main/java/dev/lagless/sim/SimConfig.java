@@ -24,4 +24,25 @@ public final class SimConfig {
     public static final double PLAYER_SPEED = 220;
 
     public static final int MAX_NAME_LENGTH = 16;
+
+    // ---- Stage 4: combat ----
+
+    public static final int MAX_HEALTH = 100;
+
+    /** Four hits to eliminate someone. */
+    public static final int SHOT_DAMAGE = 25;
+
+    /** Hitscan range in world units (the arena's diagonal is ~1440). */
+    public static final double SHOT_RANGE = 1000;
+
+    /**
+     * Commands between shots: 6 commands = 0.2 s = 5 shots/s. Counted in COMMANDS the server
+     * applied, not in seq numbers (a cheater could skip seqs) and not in wall-clock ticks (the
+     * input jitter buffer sometimes applies two commands in one tick, which would make an
+     * honest client's shots fail randomly).
+     */
+    public static final int FIRE_COOLDOWN_CMDS = 6;
+
+    /** Ticks a player stays down before respawning: 60 ticks = 2 s. */
+    public static final int RESPAWN_TICKS = 60;
 }

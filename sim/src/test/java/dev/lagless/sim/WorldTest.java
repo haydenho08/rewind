@@ -40,7 +40,7 @@ class WorldTest {
         World w = new World();
         PlayerState p = w.addPlayer(1, "a");
         double x0 = p.x();
-        assertTrue(w.applyInput(1, new InputCmd(1, Keys.RIGHT)));
+        assertEquals(World.InputResult.APPLIED, w.applyInput(1, new InputCmd(1, Keys.RIGHT)));
         assertEquals(x0 + STEP, p.x(), 1e-9);
         assertEquals(1, p.lastProcessedSeq());
     }
@@ -52,26 +52,30 @@ class WorldTest {
         w.applyInput(1, new InputCmd(5, Keys.RIGHT));
         double x = p.x();
 
-        assertFalse(w.applyInput(1, new InputCmd(5, Keys.RIGHT)), "duplicate");
-        assertFalse(w.applyInput(1, new InputCmd(3, Keys.RIGHT)), "stale / reordered");
+        assertEquals(World.InputResult.IGNORED, w.applyInput(1, new InputCmd(5, Keys.RIGHT)), "duplicate");
+        assertEquals(World.InputResult.IGNORED, w.applyInput(1, new InputCmd(3, Keys.RIGHT)), "stale / reordered");
         assertEquals(x, p.x());
         assertEquals(5, p.lastProcessedSeq());
 
         // Gaps are fine: a lost input is simply never applied.
-        assertTrue(w.applyInput(1, new InputCmd(7, Keys.RIGHT)));
+        assertEquals(World.InputResult.APPLIED, w.applyInput(1, new InputCmd(7, Keys.RIGHT)));
         assertEquals(7, p.lastProcessedSeq());
     }
 
     @Test
     void inputForUnknownPlayerIsIgnored() {
-        assertFalse(new World().applyInput(42, new InputCmd(1, Keys.UP)));
+        assertEquals(World.InputResult.IGNORED, new World().applyInput(42, new InputCmd(1, Keys.UP)));
     }
 
     @Test
     void invalidCommandsCannotBeConstructed() {
         assertThrows(IllegalArgumentException.class, () -> new InputCmd(0, 0));
-        assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, 1 << 4));
+        assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, 1 << 5));
         assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, -1));
+        assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, Keys.FIRE, 4.0, Double.NaN), "aim > pi");
+        assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, Keys.FIRE, Double.NaN, Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, Keys.FIRE, 0, -1), "negative view tick");
+        assertThrows(IllegalArgumentException.class, () -> new InputCmd(1, Keys.FIRE, 0, Double.POSITIVE_INFINITY));
     }
 
     @Test
