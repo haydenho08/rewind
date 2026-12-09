@@ -80,11 +80,20 @@ docs/     protocol.md, stage-N.md teaching walkthroughs
 .\gradlew.bat build              # compile + run all Java tests
 .\gradlew.bat :server:run        # start server on :8080 (PORT env var overrides)
 cd client; npm install; npm run dev   # client on http://localhost:5173 (proxies /ws)
+cd client; npm test                   # Vitest: prediction/reconciliation + movement vectors
 ```
+
+- Movement exists twice: `sim/.../Movement.java` and `client/src/sim/movement.ts`. Keep them a
+  line-by-line translation (same operations, same order). Both are checked bit-for-bit against
+  `shared/test-vectors/movement.json`; after an intentional movement change, regenerate with
+  `$env:LAGLESS_REGENERATE_VECTORS=1; .\gradlew.bat :sim:test` and commit the new file.
 
 ## Status
 
-- Stage 1: done (built, tested, verified in browser). Waiting for Hayden's go-ahead for Stage 2.
+- Stage 1: done. Stage 2: done on branch `stage-2-prediction` (not merged, not pushed).
+  Waiting for Hayden's go-ahead for Stage 3. Open idea: Valve-style input redundancy
+  (`cl_cmdbackup`: each input message carries the last few commands) — rate-limit NEW commands,
+  not messages, or it becomes a speed hack.
 - Client dev hook: in dev builds `window.lagless` is the client instance (handy for measuring).
 - Stopping the dev server: `gradlew :server:run` forks a JVM from the Gradle daemon, so stop it by
   the PID listening on :8080 (main class `dev.lagless.server.Main`), never by killing all java.exe.
