@@ -93,10 +93,9 @@ cd client; npm test                   # Vitest: prediction/reconciliation + move
 - Stage 1: done. Stage 2: done on branch `stage-2-prediction`. Stage 3: done on branch
   `stage-3-interpolation` (from stage 2). Stage 4: done on branch `stage-4-lag-compensation`
   (from stage 3). None merged into main or pushed. Waiting for Hayden's go-ahead for Stage 5.
-- Open finding (docs/stage-4.md): lost inputs lose shots (the fire cooldown counts received
-  commands; 35% of shots lost at 5% loss). Fix = Valve-style input redundancy (`cl_cmdbackup`:
-  each input message carries the last few commands); rate-limit NEW commands, not messages,
-  or it becomes a speed hack.
+- Input redundancy is in (end of Stage 4): each input message carries the last 3 commands
+  again; `Session.takeNewCommands` drops repeats and rate-limits NEW commands only (per-message
+  limiting would be a 4x speed hack).
 - Bots: `cd client; npm run bot -- N` (add `--shoot` for bots that fire back). Stopping a bot task can leave the `node scripts/bot.mjs`
   process running (same as the Gradle server); check for stale bots by PID before measuring,
   and pick the newest player id when several bots share a name.

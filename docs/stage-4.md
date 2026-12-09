@@ -126,7 +126,7 @@ limitation.
   tracer is cosmetic). Health is state, so it's correct again in the next snapshot. Stage 5's
   delta snapshots will have to keep this distinction.
 
-## An open finding: lost inputs lose shots
+## A finding, and its fix: lost inputs lose shots
 
 I fired 73 shots on Bad Wi-Fi, but the server reported only 47. Checking:
 - 150 ms, ±10 ms, **0% loss**: 43 fired, 42 judged (the missing one was still in flight).
@@ -140,12 +140,42 @@ The cause is the fire cooldown, which counts commands the server *receives*:
 
 That fits the 35% measured.
 
-The fix is **input redundancy**, Valve's `cl_cmdbackup`: each input message also carries the
-last few commands. The server's per-player buffer already ignores seqs it has seen, so it
-mostly works for free. Losing three messages in a row at 5% loss is a 1-in-8,000 event. It would
-also remove the one-step mispredictions Stage 2 measured under loss. The catch: rate limiting
-must then count **new** commands, not messages, or redundancy becomes a speed hack. Not done
-yet.
+### The fix: input redundancy (Valve's `cl_cmdbackup`)
+
+Every input message now carries the new command **plus the last 3 commands again**:
+`{"t":"input","cmds":[{seq:41,...},{seq:42,...},{seq:43,...},{seq:44,...}]}`. If the message
+carrying seq 42 is lost, the next message brings it along. A command is only really lost if
+4 messages in a row are, which at 5% loss is about 1 in 160,000.
+
+On the server, `Session.takeNewCommands` (on the Netty thread) keeps only seqs above the
+highest it has accepted, so the game loop sees each command exactly once.
+
+**The trap, and the interview question: "doesn't this open a speed hack?"** It would if the
+rate limit stayed per *message*: a cheater could send 4 brand-new commands in every message
+and move 4x faster. So the limit now has two token buckets:
+- **New commands:** 32/s. Repeats are free.
+- **Messages:** 32/s, so a flood of all-repeat messages can't burn CPU either.
+
+`SessionRedundancyTest` checks the cheater case: 120 new commands/s offered, about 32/s
+accepted. Refused commands aren't marked as seen, so an honest client whose burst was clipped
+gets them in through the next message.
+
+**Measured** (150 ms, ±10 ms, 5% loss each way; auto-aimer firing while my player strafes; 30 s
+each):
+
+| | Outgoing messages lost | Shots fired / judged by server | Prediction corrections |
+|---|---|---|---|
+| Redundancy **on** | 59 | **63 / 59** | **0** |
+| Redundancy off | 40 | 65 / 50 | 38 |
+
+With redundancy on, the 4 shots still missing are the expected share of results lost with
+their snapshot on the way back (5%), plus ones still in flight. Shots themselves are no
+longer lost. The same fix removes Stage 2's corrections under loss: every lost input used to
+be one misprediction.
+
+**The cost:** uploads grow from about 1.4 KB/s to 3.4 KB/s of JSON payload (movement-only
+commands). That's small next to the ~5.5 KB/s of snapshots coming down, and Stage 5's binary
+protocol shrinks both. A toggle ("Input redundancy") in the Netcode panel lets you compare.
 
 ## Tests
 
@@ -163,7 +193,10 @@ yet.
     - The same shot without `view` misses.
     - A 600 ms-old view is clamped to 500 ms and misses.
     - 4 hits eliminate, score, and respawn.
-  - Parser: 9 new hostile inputs (bad `aim`, bad `view`, unknown bits).
+  - Parser: hostile shots (bad `aim`, bad `view`, unknown bits) and hostile `cmds` arrays
+    (missing, empty, 5 commands, not increasing); a worst-case 4-shot message fits in 512 chars.
+  - `SessionRedundancyTest`: repeats accepted once; a lost message recovered from the next;
+    4-new-per-message is capped at the command rate; refused commands get in later.
 - **Client:** hitscan port (same cases as Java); death and respawn in the Predictor.
 
 ## Things to try

@@ -10,7 +10,7 @@ Coordinates are world units: the arena is 1200 × 800, origin top-left, y grows 
 | `t`     | Fields                         | Rules (enforced by `ClientMessageParser`)                                  |
 |---------|--------------------------------|-----------------------------------------------------------------------------|
 | `join`  | `name: string`                 | Trimmed; 1–16 chars of `A-Z a-z 0-9 space _ -`. Only once per connection.   |
-| `input` | `seq: int`, `keys: int`, `aim?: number`, `view?: number` | `seq` ≥ 1, a 32-bit integer; `keys` a bitmask using only bits 0–4. If the fire bit is set, `aim` is required (radians, in [-π, π]) and `view` is optional (finite, ≥ 0). Only after `join`. |
+| `input` | `cmds: [{seq: int, keys: int, aim?: number, view?: number}]` | 1–4 commands, oldest first, `seq` strictly increasing. Each: `seq` ≥ 1, a 32-bit integer; `keys` a bitmask using only bits 0–4. If the fire bit is set, `aim` is required (radians, in [-π, π]) and `view` is optional (finite, ≥ 0). Only after `join`. |
 | `ping`  | `c: number`                    | Finite number (the client's clock). Echoed back unchanged.                 |
 
 `keys` bits: `1` = up, `2` = down, `4` = left, `8` = right, `16` = fire.
@@ -23,8 +23,10 @@ applied). `view` is the fractional server tick at which the client was drawing o
 testing the hit: lag compensation. It clamps `view` to at most 15 ticks (500 ms) behind its
 newest snapshot. Without `view` the shot is tested against present positions.
 
-**One input = one tick.** The client sends one `input` every 1/30 s with the keys held during
-that tick. The server moves the player for exactly one fixed timestep (1/30 s) per input, so a
+**One command = one tick.** The client sends one `input` message every 1/30 s. Its last
+command is new (the keys held during that tick); the ones before it repeat the client's
+previous 3 commands (**input redundancy**, like Valve's `cl_cmdbackup`), so a lost message is
+covered by the next one. The server keeps only commands with a seq it hasn't seen yet. The server moves the player for exactly one fixed timestep (1/30 s) per input, so a
 client cannot claim a longer duration to move faster.
 
 The server queues inputs per player and applies about one per tick (a jitter buffer, Stage
@@ -38,7 +40,9 @@ applied.
 
 - Frames over 1024 bytes are rejected at the WebSocket layer; messages over 512 chars are
   rejected before JSON parsing; nesting depth ≤ 4.
-- Rate limits per connection (token buckets): inputs 32/s sustained, bursts up to 16; `join`
+- Rate limits per connection (token buckets): NEW input commands 32/s sustained, bursts up to
+  16 (repeats are free, so redundancy can't be used to move faster); input messages
+  separately 32/s, bursts up to 16; `join`
   and `ping` share 5/s with bursts up to 5. Inputs over the limit are silently dropped.
 - Each malformed or disallowed message gets an `error` reply. The 5th one closes the
   connection.
