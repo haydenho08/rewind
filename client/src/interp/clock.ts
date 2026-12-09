@@ -11,30 +11,34 @@ export const TICK_MS = 1000 / TICK_RATE;
  * at local time `arrivalMs`. The difference, `offset`, is the clock difference plus the
  * one-way network delay.
  *
- * Jitter makes each sample noisy. We track the LOWER ENVELOPE (the fastest arrivals) with
- * an asymmetric filter:
- *   - a sample below the estimate (an unusually fast packet) pulls it down quickly,
- *   - a sample above it (a late packet) nudges it up very slowly.
- * Late packets therefore don't drag the whole timeline later. They just arrive "late", and
- * the interpolation delay is the margin that absorbs that lateness. The slow upward creep
- * lets the estimate follow a real, lasting increase in latency.
+ * Jitter makes each sample noisy, so we use the MINIMUM offset seen over the last second:
+ * the fastest packet is the one least delayed by jitter. That's the trick NTP-style clock
+ * sync uses too.
+ *   - A single late packet can't move a minimum, so it doesn't drag the timeline later.
+ *     It just arrives "late", and the interpolation delay is the margin that absorbs that.
+ *   - A lasting latency increase raises every sample in the window, so the estimate follows
+ *     within about 1 s. (A first version that only crept upwards slowly took ~3 s, and
+ *     extrapolated 53% of frames in the first second after the network got worse.)
+ * The estimate then glides toward that target instead of jumping, so render time never
+ * leaps forward or backward visibly.
  *
  * Pure: arrival times are passed in.
  */
 export class ServerClock {
-  private offset: number | null = null;
+  /** Sliding window of recent offset samples (about 1 s of snapshots). */
+  static readonly WINDOW = 30;
+  /** Fraction of the way the estimate moves toward the target per snapshot: 0.8^10 ≈ 0.1, so ~90% settled in 10 snapshots (0.33 s). */
+  static readonly GLIDE = 0.2;
 
-  static readonly FAST = 0.5;
-  static readonly SLOW = 0.005;
+  private window: number[] = [];
+  private offset: number | null = null;
 
   observe(tick: number, arrivalMs: number): void {
     const sample = arrivalMs - tick * TICK_MS;
-    if (this.offset === null) {
-      this.offset = sample;
-    } else {
-      const alpha = sample < this.offset ? ServerClock.FAST : ServerClock.SLOW;
-      this.offset += (sample - this.offset) * alpha;
-    }
+    this.window.push(sample);
+    if (this.window.length > ServerClock.WINDOW) this.window.shift();
+    const target = Math.min(...this.window);
+    this.offset = this.offset === null ? target : this.offset + (target - this.offset) * ServerClock.GLIDE;
   }
 
   get ready(): boolean {

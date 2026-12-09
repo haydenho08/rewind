@@ -112,13 +112,20 @@ describe("ServerClock", () => {
     expect(Math.abs(c.tickAt(5000) - before)).toBeLessThan(0.1);
   });
 
-  it("follows a lasting increase in latency, slowly", () => {
+  it("follows a lasting increase in latency within about 1.5 s", () => {
     const c = new ServerClock();
     for (let t = 0; t < 100; t++) c.observe(t, t * TICK_MS + 50);
-    for (let t = 100; t < 1100; t++) c.observe(t, t * TICK_MS + 150); // latency +100 ms for ~33 s
-    const tick = c.tickAt(1100 * TICK_MS + 150);
-    expect(tick).toBeGreaterThan(1099);
-    expect(tick).toBeLessThan(1100.5);
+    // Latency rises by 75 ms and stays there (e.g. switching to the 150 ms preset).
+    for (let t = 100; t < 145; t++) c.observe(t, t * TICK_MS + 125); // 45 snapshots = 1.5 s
+    const errorMs = (c.tickAt(145 * TICK_MS + 125) - 145) * TICK_MS;
+    expect(Math.abs(errorMs)).toBeLessThan(5);
+  });
+
+  it("does not let jitter inside the window move the estimate much", () => {
+    const c = new ServerClock();
+    for (let t = 0; t < 300; t++) c.observe(t, t * TICK_MS + 50 + ((t * 7919) % 40)); // 0-39 ms jitter
+    const errorMs = (c.tickAt(300 * TICK_MS + 50) - 300) * TICK_MS;
+    expect(Math.abs(errorMs)).toBeLessThan(3); // tracks the fastest arrivals (+0 ms jitter)
   });
 });
 
