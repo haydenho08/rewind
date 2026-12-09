@@ -147,10 +147,12 @@ public final class GameLoop implements Runnable {
         tickNanosMax = Math.max(tickNanosMax, tickNanos);
         long windowNanos = now - statsWindowStart;
         if (windowNanos >= 1_000_000_000L) {
-            double tickRate = ticksInWindow * 1e9 / windowNanos;
-            byte[] stats = ServerMessages.stats(tickRate, tickNanosSum / 1e6 / ticksInWindow,
-                    tickNanosMax / 1e6, playerBySession.size());
-            for (Session s : playerBySession.keySet()) s.send(stats, true);
+            if (!playerBySession.isEmpty()) {
+                double tickRate = ticksInWindow * 1e9 / windowNanos;
+                byte[] stats = ServerMessages.stats(tickRate, tickNanosSum / 1e6 / ticksInWindow,
+                        tickNanosMax / 1e6, playerBySession.size());
+                for (Session s : playerBySession.keySet()) s.send(stats, true);
+            }
             statsWindowStart = now;
             ticksInWindow = 0;
             tickNanosSum = 0;

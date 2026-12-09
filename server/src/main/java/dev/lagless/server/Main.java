@@ -3,7 +3,9 @@ package dev.lagless.server;
 import dev.lagless.server.game.GameLoop;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
+import dev.lagless.server.protocol.ServerMessages;
 import dev.lagless.sim.SimConfig;
+import dev.lagless.sim.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,13 +17,19 @@ public final class Main {
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
 
+        // Warm up: load and initialise Jackson + message classes now, not on the game thread
+        // in the middle of a tick (first use costs ~200 ms of class loading).
+        ServerMessages.snapshot(new World());
+
         ServerMetrics metrics = new ServerMetrics();
         GameLoop game = new GameLoop(metrics);
         Thread gameThread = new Thread(game, "game-loop");
-        gameThread.start();
 
         GameServer server = new GameServer(game, metrics);
         int bound = server.start(port);
+        // Start ticking only once Netty has booted; otherwise the loop's first ticks compete
+        // with class loading and immediately fall behind schedule.
+        gameThread.start();
         log.info("LagLess server on ws://localhost:{}{} at {} ticks/s", bound, GameServer.WS_PATH, SimConfig.TICK_RATE);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
