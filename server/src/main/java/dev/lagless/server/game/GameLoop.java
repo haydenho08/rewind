@@ -2,6 +2,9 @@ package dev.lagless.server.game;
 
 import dev.lagless.server.net.Session;
 import dev.lagless.server.protocol.ServerMessages;
+import dev.lagless.server.protocol.SnapshotCodec;
+import dev.lagless.server.protocol.SnapshotHistory;
+import dev.lagless.server.protocol.SnapshotState;
 import dev.lagless.sim.Hitscan;
 import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.PlayerState;
@@ -48,8 +51,13 @@ public final class GameLoop implements Runnable {
     /** One jitter buffer per player id (TreeMap: apply inputs in deterministic player order). */
     private final Map<Integer, InputBuffer> inputBuffers = new TreeMap<>();
     private int nextPlayerId = 1;
-    /** Where everyone was over the last second, for rewinding shots (Stage 4). */
-    private final LagCompensator lagCompensator = new LagCompensator();
+    /** The snapshot states we sent over the last ~2 s: delta baselines (Stage 5) and lag compensation (Stage 4). */
+    private final SnapshotHistory history = new SnapshotHistory();
+    private final LagCompensator lagCompensator = new LagCompensator(history);
+    /** Per client: the newest snapshot tick it has acked, i.e. the baseline we may delta against. */
+    private final Map<Session, Long> ackedTick = new HashMap<>();
+    /** Bytes of snapshots queued for sending this stats window (bandwidth measurement). */
+    private long snapshotBytes;
     /** Shots resolved during the current tick, sent with this tick's snapshot. */
     private final List<ShotEvent> shotsThisTick = new ArrayList<>();
 
@@ -103,8 +111,9 @@ public final class GameLoop implements Runnable {
         drainInbox();
         applyBufferedInputs();
         world.advanceTick();
-        lagCompensator.record(world); // same moment as the snapshot below
-        broadcastSnapshot();
+        SnapshotState state = SnapshotState.capture(world);
+        history.record(state);
+        broadcastSnapshot(state);
         shotsThisTick.clear();
     }
 
@@ -178,6 +187,7 @@ public final class GameLoop implements Runnable {
                 case GameEvent.Join j -> handleJoin(j);
                 case GameEvent.Input in -> handleInput(in);
                 case GameEvent.Leave l -> handleLeave(l);
+                case GameEvent.Ack a -> handleAck(a);
             }
         }
     }
@@ -207,6 +217,7 @@ public final class GameLoop implements Runnable {
 
     private void handleLeave(GameEvent.Leave l) {
         Integer id = playerBySession.remove(l.session());
+        ackedTick.remove(l.session());
         if (id != null) {
             world.removePlayer(id);
             inputBuffers.remove(id);
@@ -214,11 +225,37 @@ public final class GameLoop implements Runnable {
         }
     }
 
-    private void broadcastSnapshot() {
+    /**
+     * Acks only move forward, and only to ticks we actually produced: a client can't make us
+     * delta against a state we don't have (it would just get a full snapshot).
+     */
+    private void handleAck(GameEvent.Ack a) {
+        if (!playerBySession.containsKey(a.session()) || a.tick() > world.tick()) return;
+        ackedTick.merge(a.session(), a.tick(), Math::max);
+    }
+
+    /**
+     * Delta snapshots (Stage 5). Each client gets "what changed since the tick you acked". The
+     * body depends only on that baseline, so clients that acked the same tick share one
+     * encoding; usually everyone with a similar ping acked the same recent tick, so this is a
+     * handful of encodings per tick rather than one per player. Only the 13-byte header (which
+     * carries that client's own input ack) is per client.
+     */
+    private void broadcastSnapshot(SnapshotState state) {
         if (playerBySession.isEmpty()) return;
-        byte[] snapshot = ServerMessages.snapshot(world, shotsThisTick); // encoded once, shared by everyone
-        for (Session s : playerBySession.keySet()) {
-            if (!s.send(snapshot, true)) metrics.snapshotsDropped.increment();
+        Map<Long, byte[]> bodies = new HashMap<>();
+        for (Map.Entry<Session, Integer> e : playerBySession.entrySet()) {
+            Session s = e.getKey();
+            Long acked = ackedTick.get(s);
+            SnapshotState base = acked == null ? null : history.get(acked); // null: too old, or none yet
+            long baseTick = base == null ? 0 : base.tick();
+            byte[] body = bodies.computeIfAbsent(baseTick, t -> SnapshotCodec.body(state, base, shotsThisTick));
+            byte[] header = SnapshotCodec.header(state.tick(), baseTick, world.player(e.getValue()).lastProcessedSeq());
+            if (s.sendBinary(header, body, true)) {
+                snapshotBytes += header.length + body.length;
+            } else {
+                metrics.snapshotsDropped.increment();
+            }
         }
     }
 

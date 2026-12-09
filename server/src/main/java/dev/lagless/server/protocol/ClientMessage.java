@@ -14,8 +14,10 @@ public sealed interface ClientMessage {
      * One or more input commands, oldest first, seqs strictly increasing. The last one is new;
      * the others are copies of recently sent commands (input redundancy, like Valve's
      * cl_cmdbackup), so a lost message costs nothing as long as a later one arrives.
+     * {@code ackTick} is the newest snapshot the client has decoded: the baseline the server
+     * may delta-compress the next snapshots against (0 = none yet).
      */
-    record Input(List<InputCmd> cmds) implements ClientMessage {
+    record Input(List<InputCmd> cmds, long ackTick) implements ClientMessage {
         public Input {
             cmds = List.copyOf(cmds);
         }

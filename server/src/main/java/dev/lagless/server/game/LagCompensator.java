@@ -1,12 +1,11 @@
 package dev.lagless.server.game;
 
+import dev.lagless.server.protocol.SnapshotHistory;
+import dev.lagless.server.protocol.SnapshotState;
+import dev.lagless.server.protocol.SnapshotState.PlayerRecord;
 import dev.lagless.sim.Hitscan.Target;
-import dev.lagless.sim.PlayerState;
-import dev.lagless.sim.World;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Lag compensation (Valve: "Lag Compensation"; Gambetta part 4).
@@ -18,7 +17,7 @@ import java.util.Map;
  * you see, by a different amount for every ping: hitscan would feel broken.
  *
  * <p>The fix: the server keeps a short history of where every player was at each tick (exactly
- * the positions it put in that tick's snapshot). The shot command says which fractional tick
+ * the snapshot states it sent, see {@link SnapshotHistory}). The shot command says which fractional tick
  * the shooter was looking at ({@code viewTick}, the client's interpolation render time). The
  * server reconstructs the targets at that moment, blending the two recorded ticks around it with
  * the SAME linear interpolation the client used, and tests the ray against those. "If it looked
@@ -34,9 +33,6 @@ import java.util.Map;
  * <p>Owned by the game-loop thread, like the World.
  */
 final class LagCompensator {
-    /** History kept: 32 ticks, a little over 1 s. Must exceed MAX_REWIND_TICKS + 1. */
-    static final int HISTORY_TICKS = 32;
-
     /**
      * The furthest back a shot may rewind: 15 ticks = 500 ms behind the newest snapshot. That
      * covers RTT + interpolation delay + jitter buffer for bad but playable connections. A
@@ -46,21 +42,15 @@ final class LagCompensator {
      */
     static final int MAX_REWIND_TICKS = 15;
 
-    private record Pose(double x, double y, boolean alive) {}
-
-    private record Frame(long tick, Map<Integer, Pose> poses) {}
-
-    /** Ring buffer indexed by tick % HISTORY_TICKS. */
-    private final Frame[] ring = new Frame[HISTORY_TICKS];
-
     /**
-     * Records the world as it is at the end of a tick: the same moment, and therefore the same
-     * positions, as the snapshot sent to clients for that tick.
+     * Stage 5: the history we rewind through is literally the list of snapshot states we sent
+     * (the same ones delta compression uses as baselines). One source of truth for "what the
+     * clients saw".
      */
-    void record(World world) {
-        Map<Integer, Pose> poses = new HashMap<>();
-        for (PlayerState p : world.players()) poses.put(p.id(), new Pose(p.x(), p.y(), p.alive()));
-        ring[slot(world.tick())] = new Frame(world.tick(), poses);
+    private final SnapshotHistory history;
+
+    LagCompensator(SnapshotHistory history) {
+        this.history = history;
     }
 
     /** Clamps a client-claimed view tick into [latestTick - MAX_REWIND_TICKS, latestTick]. */
@@ -75,34 +65,24 @@ final class LagCompensator {
      */
     List<Target> targetsAt(double viewTick) {
         long ta = (long) Math.floor(viewTick);
-        Frame a = frame(ta);
+        SnapshotState a = history.get(ta);
         if (a == null) return null;
-        Frame b = frame(ta + 1);
+        SnapshotState b = history.get(ta + 1);
         double f = viewTick - ta; // fraction of the way from tick ta to ta + 1
 
         List<Target> out = new ArrayList<>();
-        for (Map.Entry<Integer, Pose> e : a.poses().entrySet()) {
-            Pose pa = e.getValue();
+        for (PlayerRecord pa : a.players().values()) { // sorted by id: deterministic tie-breaks
             if (!pa.alive()) continue;
-            Pose pb = b == null ? null : b.poses().get(e.getKey());
+            PlayerRecord pb = b == null ? null : b.players().get(pa.id());
             if (pb == null || f == 0) {
-                out.add(new Target(e.getKey(), pa.x(), pa.y()));
+                out.add(new Target(pa.id(), pa.worldX(), pa.worldY()));
             } else {
                 // Same formula, same operation order as the client's EntityInterpolator.
-                out.add(new Target(e.getKey(), pa.x() + (pb.x() - pa.x()) * f, pa.y() + (pb.y() - pa.y()) * f));
+                double x = pa.worldX() + (pb.worldX() - pa.worldX()) * f;
+                double y = pa.worldY() + (pb.worldY() - pa.worldY()) * f;
+                out.add(new Target(pa.id(), x, y));
             }
         }
-        out.sort((p, q) -> Integer.compare(p.id(), q.id())); // deterministic tie-breaks
         return out;
-    }
-
-    private Frame frame(long tick) {
-        if (tick < 0) return null;
-        Frame f = ring[slot(tick)];
-        return f != null && f.tick() == tick ? f : null;
-    }
-
-    private static int slot(long tick) {
-        return (int) Math.floorMod(tick, (long) HISTORY_TICKS);
     }
 }

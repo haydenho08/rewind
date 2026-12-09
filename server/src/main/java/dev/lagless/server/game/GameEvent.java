@@ -15,4 +15,7 @@ public sealed interface GameEvent {
     record Input(Session session, InputCmd cmd) implements GameEvent {}
 
     record Leave(Session session) implements GameEvent {}
+
+    /** The newest snapshot tick this client has decoded: its delta baseline (Stage 5). */
+    record Ack(Session session, long tick) implements GameEvent {}
 }

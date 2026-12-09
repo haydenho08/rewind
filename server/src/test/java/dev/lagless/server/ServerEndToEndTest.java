@@ -7,14 +7,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.lagless.server.game.GameLoop;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
+import dev.lagless.server.protocol.InputCodec;
 import dev.lagless.server.protocol.Json;
+import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.Keys;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -48,11 +53,34 @@ class ServerEndToEndTest {
         gameThread.join(2000);
     }
 
-    /** Minimal client: collects every incoming text message as JSON. */
+    /** Minimal client: collects every incoming message as JSON (binary snapshots decoded). */
     private static final class TestClient implements WebSocket.Listener {
         final BlockingQueue<JsonNode> inbox = new LinkedBlockingQueue<>();
         private final StringBuilder partial = new StringBuilder();
+        private final ByteArrayOutputStream partialBinary = new ByteArrayOutputStream();
+        private final TestFrames frames = new TestFrames();
         WebSocket ws;
+
+        @Override
+        public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+            byte[] chunk = new byte[data.remaining()];
+            data.get(chunk);
+            partialBinary.writeBytes(chunk);
+            if (last) {
+                try {
+                    inbox.add(frames.snapshot(partialBinary.toByteArray()));
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+                partialBinary.reset();
+            }
+            webSocket.request(1);
+            return null;
+        }
+
+        void sendInput(InputCmd cmd) {
+            ws.sendBinary(ByteBuffer.wrap(InputCodec.encode(0, List.of(cmd))), true).join();
+        }
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
@@ -104,10 +132,10 @@ class ServerEndToEndTest {
         double x0 = c.await(type("snapshot")).get("players").get(0).get("x").asDouble();
 
         for (int seq = 1; seq <= 10; seq++) {
-            c.send("{\"t\":\"input\",\"cmds\":[{\"seq\":" + seq + ",\"keys\":" + Keys.RIGHT + "}]}");
+            c.sendInput(new InputCmd(seq, Keys.RIGHT));
         }
         JsonNode me = c.await(m -> type("snapshot").test(m)
-                && m.get("players").get(0).get("seq").asInt() == 10).get("players").get(0);
+                && m.get("ack").asInt() == 10).get("players").get(0);
         assertEquals(id, me.get("id").asInt());
         assertTrue(me.get("x").asDouble() > x0, "player moved right");
     }

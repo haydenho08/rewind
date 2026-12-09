@@ -7,8 +7,11 @@ import dev.lagless.server.protocol.ClientMessage;
 import dev.lagless.server.protocol.ClientMessageParser;
 import dev.lagless.server.protocol.ProtocolException;
 import dev.lagless.server.protocol.ServerMessages;
+import dev.lagless.server.protocol.InputCodec;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import io.netty.handler.timeout.IdleStateEvent;
@@ -43,14 +46,16 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, WebSocketFrame frame) {
         metrics.messagesIn.increment();
-        if (!(frame instanceof TextWebSocketFrame text)) {
-            violation("binary frames not supported yet");
-            return;
-        }
-
+        // Binary frames carry inputs (30/s); text frames carry rare JSON control messages.
         ClientMessage msg;
         try {
-            msg = ClientMessageParser.parse(text.text());
+            if (frame instanceof BinaryWebSocketFrame bin) {
+                msg = InputCodec.decode(ByteBufUtil.getBytes(bin.content()));
+            } else if (frame instanceof TextWebSocketFrame text) {
+                msg = ClientMessageParser.parse(text.text());
+            } else {
+                return; // continuation frames: messages are far below the frame size limit
+            }
         } catch (ProtocolException e) {
             violation(e.getMessage());
             return;
@@ -64,6 +69,7 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
                 } else if (!session.inputMessageLimiter.tryTake(now)) {
                     metrics.inputsRateLimited.add(in.cmds().size()); // silently drop, don't kick
                 } else {
+                    if (in.ackTick() > 0) game.submit(new GameEvent.Ack(session, in.ackTick()));
                     Session.NewCommands n = session.takeNewCommands(in.cmds(), now);
                     if (n.rateLimited() > 0) metrics.inputsRateLimited.add(n.rateLimited());
                     for (var cmd : n.accepted()) game.submit(new GameEvent.Input(session, cmd));

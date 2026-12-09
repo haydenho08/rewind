@@ -7,13 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.lagless.server.TestFrames;
 import dev.lagless.server.net.Session;
 import dev.lagless.server.protocol.Json;
 import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.Keys;
 import dev.lagless.sim.SimConfig;
 import io.netty.channel.embedded.EmbeddedChannel;
-import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -41,11 +41,10 @@ class LagCompensationGameLoopTest {
         readSnapshot();
     }
 
+    private final TestFrames frames = new TestFrames();
+
     private void readSnapshot() throws Exception {
-        TextWebSocketFrame f;
-        while ((f = shooterCh.readOutbound()) != null) {
-            JsonNode m = Json.MAPPER.readTree(f.text());
-            f.release();
+        for (JsonNode m : frames.drain(shooterCh)) {
             if (!m.get("t").asText().equals("snapshot")) continue;
             lastSnapshot = m;
             for (JsonNode p : m.get("players")) {
@@ -87,7 +86,7 @@ class LagCompensationGameLoopTest {
         JsonNode shot = fireAtTargetAsSeenAt(seen, 1, true);
 
         assertEquals(2, shot.get("hit").asInt());
-        assertEquals((latestTick() - 1 - seen) * 1000.0 / SimConfig.TICK_RATE, shot.get("rw").asDouble(), 0.01);
+        assertEquals((latestTick() - 1 - seen) * 1000.0 / SimConfig.TICK_RATE, shot.get("rw").asDouble(), 0.05); // sent in 0.1 ms steps
         JsonNode victim = lastSnapshot.get("players").get(1);
         assertEquals(SimConfig.MAX_HEALTH - SimConfig.SHOT_DAMAGE, victim.get("hp").asInt());
 
@@ -116,7 +115,7 @@ class LagCompensationGameLoopTest {
         long seen = latestTick() - 18;
         JsonNode shot = fireAtTargetAsSeenAt(seen, 1, true);
         assertNull(shot.get("hit"), "clamped to 15 ticks back, where the target already wasn't");
-        assertEquals(LagCompensator.MAX_REWIND_TICKS * 1000.0 / SimConfig.TICK_RATE, shot.get("rw").asDouble(), 0.01);
+        assertEquals(LagCompensator.MAX_REWIND_TICKS * 1000.0 / SimConfig.TICK_RATE, shot.get("rw").asDouble(), 0.05); // sent in 0.1 ms steps
     }
 
     @Test

@@ -6,13 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.lagless.server.TestFrames;
 import dev.lagless.server.net.Session;
 import dev.lagless.server.protocol.Json;
 import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.Keys;
 import dev.lagless.sim.SimConfig;
 import io.netty.channel.embedded.EmbeddedChannel;
-import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -24,14 +24,9 @@ import org.junit.jupiter.api.Test;
 class GameLoopTest {
     private final GameLoop loop = new GameLoop(new ServerMetrics());
 
+    /** These tests never ack, so every snapshot is a full one and a fresh decoder is fine. */
     private static List<JsonNode> drain(EmbeddedChannel ch) throws Exception {
-        List<JsonNode> out = new ArrayList<>();
-        TextWebSocketFrame f;
-        while ((f = ch.readOutbound()) != null) {
-            out.add(Json.MAPPER.readTree(f.text()));
-            f.release();
-        }
-        return out;
+        return new TestFrames().drain(ch);
     }
 
     private static JsonNode lastOfType(List<JsonNode> msgs, String type) {
@@ -68,15 +63,42 @@ class GameLoopTest {
         // the player moves at a steady pace instead of jumping three steps in one tick.
         for (int seq = 1; seq <= 3; seq++) loop.submit(new GameEvent.Input(s, new InputCmd(seq, Keys.RIGHT)));
         loop.tick();
-        JsonNode p = lastOfType(drain(ch), "snapshot").get("players").get(0);
-        assertEquals(x0 + SimConfig.PLAYER_SPEED * SimConfig.DT, p.get("x").asDouble(), 1e-9);
-        assertEquals(1, p.get("seq").asInt());
+        JsonNode snap = lastOfType(drain(ch), "snapshot");
+        assertEquals(x0 + SimConfig.PLAYER_SPEED * SimConfig.DT, snap.get("players").get(0).get("x").asDouble(), 1e-9);
+        assertEquals(1, snap.get("ack").asInt(), "our own input ack travels in the header");
 
         loop.tick();
         loop.tick();
-        p = lastOfType(drain(ch), "snapshot").get("players").get(0);
-        assertEquals(x0 + 3 * SimConfig.PLAYER_SPEED * SimConfig.DT, p.get("x").asDouble(), 1e-9);
-        assertEquals(3, p.get("seq").asInt());
+        snap = lastOfType(drain(ch), "snapshot");
+        assertEquals(x0 + 3 * SimConfig.PLAYER_SPEED * SimConfig.DT, snap.get("players").get(0).get("x").asDouble(), 1e-9);
+        assertEquals(3, snap.get("ack").asInt());
+    }
+
+    @Test
+    void clientsThatAckGetDeltasOthersGetFullSnapshots() throws Exception {
+        EmbeddedChannel a = new EmbeddedChannel();
+        EmbeddedChannel b = new EmbeddedChannel();
+        Session sa = new Session(a, 0);
+        Session sb = new Session(b, 0);
+        TestFrames fa = new TestFrames(); // each client decodes against its own history
+        TestFrames fb = new TestFrames();
+        loop.submit(new GameEvent.Join(sa, "acker"));
+        loop.submit(new GameEvent.Join(sb, "silent"));
+        loop.tick();
+        long t1 = lastOfType(fa.drain(a), "snapshot").get("tick").asLong();
+        fb.drain(b);
+
+        loop.submit(new GameEvent.Ack(sa, t1));
+        loop.submit(new GameEvent.Ack(sb, t1 + 1000)); // a tick that doesn't exist yet: ignored
+        loop.submit(new GameEvent.Input(sa, new InputCmd(1, Keys.RIGHT)));
+        loop.tick();
+        JsonNode da = lastOfType(fa.drain(a), "snapshot");
+        JsonNode db = lastOfType(fb.drain(b), "snapshot");
+        assertEquals(t1, da.get("baseline").asLong(), "delta against the acked tick");
+        assertEquals(0, db.get("baseline").asLong(), "no valid ack: full snapshot");
+        assertTrue(da.get("bytes").asInt() < db.get("bytes").asInt() / 2,
+                "delta " + da.get("bytes") + " bytes vs full " + db.get("bytes"));
+        assertEquals(db.get("players"), da.get("players"), "both decode to the same world");
     }
 
     @Test

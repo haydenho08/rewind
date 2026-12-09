@@ -4,6 +4,8 @@ import dev.lagless.server.game.GameLoop;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
 import dev.lagless.server.protocol.ServerMessages;
+import dev.lagless.server.protocol.SnapshotCodec;
+import dev.lagless.server.protocol.SnapshotState;
 import dev.lagless.sim.SimConfig;
 import dev.lagless.sim.World;
 import org.slf4j.Logger;
@@ -19,7 +21,8 @@ public final class Main {
 
         // Warm up: load and initialise Jackson + message classes now, not on the game thread
         // in the middle of a tick (first use costs ~200 ms of class loading).
-        ServerMessages.snapshot(new World(), java.util.List.of());
+        ServerMessages.stats(0, 0, 0, 0, 0, 0);
+        SnapshotCodec.body(SnapshotState.capture(new World()), null, java.util.List.of());
 
         ServerMetrics metrics = new ServerMetrics();
         GameLoop game = new GameLoop(metrics);

@@ -22,14 +22,20 @@ package dev.lagless.sim;
  *
  * @param seq      strictly increasing per client, starting at 1
  * @param keys     bitmask of {@link Keys}
- * @param aim      shot direction in radians, within [-pi, pi]
+ * @param aim      shot direction in radians, |aim| <= {@link #MAX_AIM}
  * @param viewTick fractional server tick the shooter was looking at, or NaN
  */
 public record InputCmd(int seq, int keys, double aim, double viewTick) {
+    /**
+     * Largest |aim|: pi rounded UP to float32. The binary protocol sends aim as a float, and
+     * Math.atan2 can return exactly pi, which becomes 3.1415927 (slightly above Math.PI).
+     */
+    public static final double MAX_AIM = (float) Math.PI;
+
     public InputCmd {
         if (seq < 1) throw new IllegalArgumentException("seq must be >= 1, was " + seq);
         if (!Keys.isValid(keys)) throw new IllegalArgumentException("invalid keys mask " + keys);
-        if (!(aim >= -Math.PI && aim <= Math.PI)) throw new IllegalArgumentException("aim out of range: " + aim);
+        if (!(Math.abs(aim) <= MAX_AIM)) throw new IllegalArgumentException("aim out of range: " + aim);
         if (!Double.isNaN(viewTick) && !(viewTick >= 0 && Double.isFinite(viewTick))) {
             throw new IllegalArgumentException("invalid viewTick " + viewTick);
         }

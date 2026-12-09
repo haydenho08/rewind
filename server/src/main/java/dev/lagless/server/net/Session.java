@@ -3,6 +3,7 @@ package dev.lagless.server.net;
 import dev.lagless.sim.InputCmd;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,6 +93,17 @@ public final class Session {
         if (droppable && !channel.isWritable()) return false;
         // wrappedBuffer shares the byte[]: one encoded snapshot can go to every client.
         channel.writeAndFlush(new TextWebSocketFrame(Unpooled.wrappedBuffer(json)));
+        return true;
+    }
+
+    /**
+     * Sends a binary message made of a per-client header and a body that may be shared with
+     * other clients. Both arrays are wrapped, not copied.
+     */
+    public boolean sendBinary(byte[] header, byte[] body, boolean droppable) {
+        if (!channel.isActive()) return false;
+        if (droppable && !channel.isWritable()) return false;
+        channel.writeAndFlush(new BinaryWebSocketFrame(Unpooled.wrappedBuffer(header, body)));
         return true;
     }
 

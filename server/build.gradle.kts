@@ -14,6 +14,12 @@ dependencies {
     implementation("org.slf4j:slf4j-api:2.0.16")
     runtimeOnly("org.slf4j:slf4j-simple:2.0.16")
     testRuntimeOnly("org.slf4j:slf4j-simple:2.0.16")
+    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.2")
+}
+
+tasks.test {
+    // Shared cross-language test vectors (the TypeScript client checks the same files).
+    systemProperty("lagless.vectorsDir", rootProject.file("shared/test-vectors").absolutePath)
 }
 
 application {

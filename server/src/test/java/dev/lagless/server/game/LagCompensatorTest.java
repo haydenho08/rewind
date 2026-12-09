@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.lagless.server.protocol.SnapshotHistory;
+import dev.lagless.server.protocol.SnapshotState;
 import dev.lagless.sim.Hitscan.Target;
 import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.Keys;
@@ -17,14 +19,15 @@ class LagCompensatorTest {
 
     /** A world where player 1 walks right one step per tick; every tick is recorded. */
     private final World world = new World();
-    private final LagCompensator lc = new LagCompensator();
+    private final SnapshotHistory history = new SnapshotHistory();
+    private final LagCompensator lc = new LagCompensator(history);
     private int seq;
 
     private void runTicks(int n) {
         for (int i = 0; i < n; i++) {
             world.applyInput(1, new InputCmd(++seq, Keys.RIGHT));
             world.advanceTick();
-            lc.record(world);
+            history.record(SnapshotState.capture(world));
         }
     }
 
@@ -61,9 +64,9 @@ class LagCompensatorTest {
     @Test
     void historyIsBoundedAndForgetsOldTicks() {
         world.addPlayer(1, "walker");
-        runTicks(LagCompensator.HISTORY_TICKS + 10);
+        runTicks(SnapshotHistory.CAPACITY + 10);
         assertNull(lc.targetsAt(5), "overwritten in the ring buffer");
-        assertTrue(LagCompensator.HISTORY_TICKS > LagCompensator.MAX_REWIND_TICKS + 1,
+        assertTrue(SnapshotHistory.CAPACITY > LagCompensator.MAX_REWIND_TICKS + 1,
                 "every tick inside the rewind window (and the one after it) must still be stored");
     }
 
