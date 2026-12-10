@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.lagless.server.game.GameLoopGroup;
 import dev.lagless.server.game.RoomManager;
+import dev.lagless.server.net.StaticFiles;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
 import dev.lagless.server.protocol.InputCodec;
@@ -14,6 +15,8 @@ import dev.lagless.sim.InputCmd;
 import dev.lagless.sim.Keys;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -29,6 +32,7 @@ import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Boots the real server (Netty + game-loop thread) and talks to it over a real WebSocket. */
 class ServerEndToEndTest {
@@ -214,5 +218,31 @@ class ServerEndToEndTest {
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, res.statusCode());
         assertEquals("ok", res.body());
+    }
+
+    @Test
+    void servesTheBuiltClientAndNothingElse(@TempDir Path dist) throws Exception {
+        Files.writeString(dist.resolve("index.html"), "<h1>LagLess</h1>");
+        ServerMetrics metrics = new ServerMetrics();
+        GameServer web = new GameServer(new RoomManager(group, metrics, CAPACITY), metrics, StaticFiles.load(dist));
+        int webPort = web.start(0);
+        try {
+            HttpClient http = HttpClient.newHttpClient();
+            HttpResponse<String> index = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + webPort + "/")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, index.statusCode());
+            assertEquals("<h1>LagLess</h1>", index.body());
+            assertEquals("text/html; charset=utf-8", index.headers().firstValue("content-type").orElse(""));
+
+            HttpResponse<String> evil = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + webPort + "/%2e%2e/build.gradle.kts")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, evil.statusCode());
+
+            HttpResponse<String> post = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + webPort + "/"))
+                    .POST(HttpRequest.BodyPublishers.ofString("x")).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(405, post.statusCode());
+        } finally {
+            web.stop();
+        }
     }
 }

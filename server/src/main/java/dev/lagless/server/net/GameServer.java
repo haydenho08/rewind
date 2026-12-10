@@ -39,11 +39,18 @@ public final class GameServer {
 
     private final RoomManager rooms;
     private final ServerMetrics metrics;
+    private final StaticFiles files;
     private final EventLoopGroup boss = new NioEventLoopGroup(1);
     private final EventLoopGroup workers = new NioEventLoopGroup();
     private Channel serverChannel;
 
     public GameServer(RoomManager rooms, ServerMetrics metrics) {
+        this(rooms, metrics, StaticFiles.none());
+    }
+
+    /** @param files the built client to serve over plain HTTP (Stage 6), or {@link StaticFiles#none()} */
+    public GameServer(RoomManager rooms, ServerMetrics metrics, StaticFiles files) {
+        this.files = files;
         this.rooms = rooms;
         this.metrics = metrics;
     }
@@ -71,7 +78,7 @@ public final class GameServer {
                                 .maxFramePayloadLength(MAX_FRAME_BYTES)
                                 .allowExtensions(false)
                                 .build()));
-                        p.addLast(new HttpFallbackHandler());
+                        p.addLast(new HttpFallbackHandler(files));
                         p.addLast(new GameSocketHandler(rooms, metrics));
                     }
                 });

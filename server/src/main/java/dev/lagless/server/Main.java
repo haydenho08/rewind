@@ -4,6 +4,8 @@ import dev.lagless.server.game.GameLoopGroup;
 import dev.lagless.server.game.RoomManager;
 import dev.lagless.server.game.ServerMetrics;
 import dev.lagless.server.net.GameServer;
+import dev.lagless.server.net.StaticFiles;
+import java.nio.file.Path;
 import dev.lagless.server.protocol.ServerMessages;
 import dev.lagless.server.protocol.SnapshotCodec;
 import dev.lagless.server.protocol.SnapshotState;
@@ -35,7 +37,12 @@ public final class Main {
         GameLoopGroup group = new GameLoopGroup(gameThreads);
         RoomManager rooms = new RoomManager(group, metrics, capacity);
 
-        GameServer server = new GameServer(rooms, metrics);
+        // Stage 6: in production the same process serves the built client (client/dist).
+        String staticDir = System.getenv("LAGLESS_STATIC_DIR");
+        StaticFiles files = staticDir == null || staticDir.isBlank() ? StaticFiles.none() : StaticFiles.load(Path.of(staticDir));
+        if (files.size() > 0) log.info("Serving {} client files from {}", files.size(), staticDir);
+
+        GameServer server = new GameServer(rooms, metrics, files);
         int bound = server.start(port);
         // Start ticking only once Netty has booted; otherwise the loops' first ticks compete
         // with class loading and immediately fall behind schedule.
