@@ -81,6 +81,7 @@ docs/     protocol.md, stage-N.md teaching walkthroughs
 .\gradlew.bat build              # compile + run all Java tests
 .\gradlew.bat :server:run        # start server on :8080 (PORT env var overrides)
 cd client; npm install; npm run dev   # client on http://localhost:5173 (proxies /ws)
+docker build -t lagless .             # one image: server + built client (LAGLESS_STATIC_DIR)
 cd client; npm test                   # Vitest: prediction/reconciliation + movement/protocol vectors
 .\gradlew.bat :server:installDist :loadtest:installDist   # runnable jars for load testing
 .\loadtest\run-scenarios.ps1         # load test scenarios -> loadtest\results.csv (server must run)
@@ -100,8 +101,10 @@ cd client; npm test                   # Vitest: prediction/reconciliation + move
 
 - Stage 1: done. Stage 2: done on branch `stage-2-prediction`. Stage 3: done on branch
   `stage-3-interpolation` (from stage 2). Stage 4: done on branch `stage-4-lag-compensation`
-  (from stage 3). Stage 5: done on branch `stage-5-performance` (from stage 4). None merged into
-  main or pushed. Waiting for Hayden's go-ahead for Stage 6.
+  (from stage 3). Stage 5: done on branch `stage-5-performance` (from stage 4). Stage 6: done locally on
+  branch `stage-6-polish` (from stage 5): static client hosting, Dockerfile, CI, GIF, README.
+  None merged into main or pushed. Still to do with Hayden: create the GitHub repo and push,
+  pick a host and deploy (his account), then put the live link in the README.
 - Input redundancy is in (end of Stage 4): each input message carries the last 3 commands
   again; `Session.takeNewCommands` drops repeats and rate-limits NEW commands only (per-message
   limiting would be a 4x speed hack).

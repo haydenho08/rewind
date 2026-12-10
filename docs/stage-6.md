@@ -1,0 +1,122 @@
+# Stage 6: polish, CI and deployment
+
+> Goal: anyone (a recruiter, an interviewer, future you) can see it work in 10 seconds, trust
+> that it's tested, and run it with one command.
+
+## What we built
+
+| Piece | Where | Why |
+|---|---|---|
+| Static hosting of the client | `server/.../net/StaticFiles.java`, `HttpFallbackHandler` | One process serves the page **and** the game: one deploy, one URL, a same-origin WebSocket. |
+| Dockerfile | `Dockerfile`, `.dockerignore` | Multi-stage build: Node builds the client, a JDK builds the server, the final image is a JRE plus the built files, running as a non-root user. |
+| CI | `.github/workflows/ci.yml` | Every push: Java build + tests, client typecheck + tests + build, and the Docker image build. |
+| Comparison GIF | `docs/media/netcode-150ms.gif`, `tools/gif/` | Naive vs prediction vs interpolation at 150 ms, recorded from the real client. |
+| README | `README.md` | Results first, then architecture (Mermaid), then how to run it. |
+
+## One process serves everything
+
+The client already connected to `<same host>/ws` (Vite proxies it in development), so in
+production the Java server can serve the built client itself. That saves a second service, a
+CDN setup and any cross-origin configuration.
+
+`StaticFiles` reads `client/dist` **into memory once at startup** and serves by exact path
+lookup. This shuts out a classic static-server bug, path traversal (`/../../etc/passwd`,
+`/%2e%2e/`), by construction: a request can only ever name one of the preloaded keys, and
+nothing is ever resolved against the filesystem. It also means serving never touches the disk,
+so it can't block a Netty I/O thread. The whole client is ~30 KB, so memory isn't a concern.
+
+Caching: Vite puts a content hash in every file under `assets/`, so those are cached for a
+year (`immutable`); `index.html` is `no-cache`, so a new deploy is picked up immediately. Only
+`GET` and `HEAD` are allowed (anything else gets a `405`), and responses carry
+`X-Content-Type-Options: nosniff`.
+
+Tests: `StaticFilesTest` (exact paths, cache headers, ten traversal attempts that find
+nothing, a directory without `index.html` refused) and an end-to-end test over real HTTP.
+
+## The Docker image
+
+Three stages, so the final image has no compiler, no Node and no source code:
+
+1. `node:24-alpine` runs `npm ci` and `npm run build` (the typecheck needs `shared/` for the
+   test vectors, so it's copied in).
+2. `eclipse-temurin:21-jdk` runs `./gradlew :server:installDist` (tests run in CI, not in the
+   image build).
+3. `eclipse-temurin:21-jre-alpine` with the server's jars and the client's `dist/`, as a
+   non-root user. `-XX:MaxRAMPercentage=75` sizes the heap from the container's memory limit,
+   since cheap hosts give 256–512 MB.
+
+The server reads `PORT` (hosts set it), `LAGLESS_STATIC_DIR` (set in the image),
+`LAGLESS_GAME_THREADS` and `LAGLESS_ROOM_CAPACITY`. On a 1-CPU host it runs one game thread,
+which handles several rooms of 32 (each costs about 1 ms of a 33 ms tick).
+
+One fix along the way: `gradlew` was stored in git without its executable bit (the repo was
+created on Windows), so it would have failed on Linux CI with "permission denied". It's now
+`100755`.
+
+**Not verified locally:** Docker Desktop wasn't running on this machine, so the image build is
+checked by the CI `docker` job instead.
+
+## CI
+
+Three parallel jobs on `ubuntu-latest`:
+
+- **Java**: `./gradlew build` (sim, server, loadtest; 109 tests including the shared
+  movement and protocol vectors), with test reports uploaded if anything fails.
+- **Client**: `npm ci`, typecheck, Vitest (prediction, reconciliation, interpolation, hitscan,
+  movement and protocol vectors), production build.
+- **Docker**: the image builds.
+
+The cross-language test vectors are the important part: if someone changes the movement code
+or the wire format in only one language, **both** CI jobs can catch it. That's the regression
+test for "client and server agree".
+
+## The comparison GIF
+
+`tools/gif/` records it from the real client, not a mock-up:
+
+- **The same scripted input three times.** Right, down, left, stop, up, right, with sharp
+  turns and a stop, because that's where the techniques differ. Each run first walks the player
+  to the same start point (not recorded), then switches the netcode settings live.
+- **A label bar that shows the keys held at that instant**, so input lag is visible as the
+  gap between the arrow changing and the circle moving.
+- **Headless Chrome, driven over the DevTools Protocol** (with Node's built-in WebSocket, no
+  extra dependencies). The first attempt used the in-app browser while it wasn't on screen, and
+  the browser throttled the page's timers to about once a second. That would have broken the
+  game's own 30 Hz input loop too, so those frames would have been wrong, not just few. Headless
+  pages are never throttled.
+- Frames are posted to a tiny local receiver and stitched with Pillow, using one shared
+  64-colour palette (319 KB for 6 s at 20 fps).
+
+## Deployment (pending your choice)
+
+The image runs on any host that supports Docker and WebSockets. Reasonable cheap options:
+
+| Host | Free tier? | Notes |
+|---|---|---|
+| Fly.io | small free allowance, card required | Deploys the Dockerfile as is; machines can sit close to users (latency matters for a game). |
+| Render | free web services sleep after inactivity | Dockerfile deploys; first visitor after a sleep waits ~1 min. Fine for a demo link. |
+| Koyeb | free instance | Dockerfile deploys; WebSockets supported. |
+
+All need an account (yours) and the GitHub repo. Once it's live, replace "coming soon" in the
+README with the link.
+
+## Interview questions this stage answers
+
+- **"How do you deploy it?"** One Docker image; the server serves the client, so it's one
+  service with a same-origin WebSocket. Explain multi-stage builds and why the final image is
+  JRE-only and non-root.
+- **"How do you know client and server stay in sync as the code changes?"** Shared test
+  vectors that both languages must match bit-for-bit, run in CI on every push.
+- **"How did you prevent path traversal in your static server?"** Don't resolve paths at all:
+  preload a fixed set of files and look them up by exact key.
+- **"What would you do with more time?"** Interest management (send each player only nearby
+  players), UDP via WebTransport (no head-of-line blocking), profiling the ~90 ms tick spikes
+  at 128+ players in one room, and regional servers.
+
+## Known simplifications
+
+- No HTTPS in the server itself: hosts terminate TLS in front of it (the client picks `wss://`
+  automatically on an `https://` page).
+- No gzip for static files: the client is about 11 KB gzipped, and most hosts' proxies compress.
+- The GIF tooling assumes Windows paths for Chrome in its README; the scripts themselves are
+  portable.
