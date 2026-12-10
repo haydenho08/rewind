@@ -87,18 +87,25 @@ test for "client and server agree".
 - Frames are posted to a tiny local receiver and stitched with Pillow, using one shared
   64-colour palette (319 KB for 6 s at 20 fps).
 
-## Deployment (pending your choice)
+## Deployment: Render
 
-The image runs on any host that supports Docker and WebSockets. Reasonable cheap options:
+The live demo runs on Render's free plan, configured by `render.yaml` (a Render Blueprint),
+so the deployment is in version control like everything else:
 
-| Host | Free tier? | Notes |
-|---|---|---|
-| Fly.io | small free allowance, card required | Deploys the Dockerfile as is; machines can sit close to users (latency matters for a game). |
-| Render | free web services sleep after inactivity | Dockerfile deploys; first visitor after a sleep waits ~1 min. Fine for a demo link. |
-| Koyeb | free instance | Dockerfile deploys; WebSockets supported. |
+- **Docker runtime**: Render builds the same `Dockerfile` CI builds.
+- **Health check** at `/health`: Render only switches traffic to a new deploy once it answers,
+  so a broken build never replaces a working one.
+- **Region Ohio**: the closest to Toronto. For a game, the server's location *is* latency.
+- **One game thread** (`LAGLESS_GAME_THREADS=1`): the free instance has a fraction of a CPU.
+- **Auto-deploy on push to `main`**, after CI's checks on the same commit.
 
-All need an account (yours) and the GitHub repo. Once it's live, replace "coming soon" in the
-README with the link.
+Render terminates TLS, so the page is `https://` and the client automatically connects with
+`wss://` (it picks the scheme from the page). The trade-off of the free plan: the service
+sleeps after ~15 minutes without traffic, and the first visitor after that waits about a
+minute while it starts. Fine for a portfolio link; a paid instance (or Fly.io) avoids it.
+
+Other hosts that would run the same image: Fly.io (machines close to players, card
+required), Koyeb (free instance).
 
 ## Interview questions this stage answers
 

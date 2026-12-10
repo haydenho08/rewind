@@ -1,0 +1,17 @@
+# Render Blueprint: the live demo, as code. In the Render dashboard: New -> Blueprint ->
+# pick this repo. It builds the Dockerfile (server + built client in one image) and deploys
+# on every push to main.
+services:
+  - type: web
+    name: lagless
+    runtime: docker
+    plan: free            # sleeps after ~15 min idle; the first visit after that takes ~1 min
+    region: ohio          # closest Render region to Toronto: lower RTT for the demo
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      # The free instance has a fraction of one CPU: one game thread is plenty for a few
+      # rooms of 32 (each costs ~1 ms of the 33 ms tick). Render sets PORT itself.
+      - key: LAGLESS_GAME_THREADS
+        value: "1"
