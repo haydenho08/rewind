@@ -19,3 +19,6 @@ Thumbs.db
 
 # Local Claude settings
 .claude/settings.local.json
+
+# GIF recording frames
+tools/gif/frames/
