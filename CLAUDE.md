@@ -69,7 +69,8 @@ interpolation, lag compensation, and load testing with measured numbers.
 
 ```
 sim/      pure deterministic game simulation (no deps)            — Java
-server/   Netty WebSocket server, game loop, protocol, validation — Java
+server/   Netty WebSocket server, game loops, rooms, protocol     — Java
+loadtest/ headless Java bots + load test runner (links server codecs) — Java
 client/   Vite + TypeScript canvas client, network simulator      — TS
 docs/     protocol.md, stage-N.md teaching walkthroughs
 ```
@@ -80,9 +81,16 @@ docs/     protocol.md, stage-N.md teaching walkthroughs
 .\gradlew.bat build              # compile + run all Java tests
 .\gradlew.bat :server:run        # start server on :8080 (PORT env var overrides)
 cd client; npm install; npm run dev   # client on http://localhost:5173 (proxies /ws)
-cd client; npm test                   # Vitest: prediction/reconciliation + movement vectors
+cd client; npm test                   # Vitest: prediction/reconciliation + movement/protocol vectors
+.\gradlew.bat :server:installDist :loadtest:installDist   # runnable jars for load testing
+.\loadtest\run-scenarios.ps1         # load test scenarios -> loadtest\results.csv (server must run)
 ```
 
+- Server env vars: `PORT`, `LAGLESS_GAME_THREADS` (default cores/2), `LAGLESS_ROOM_CAPACITY`
+  (default 32; load tests use 256). For load tests run the server as a plain JVM:
+  `$env:LAGLESS_ROOM_CAPACITY=256; java -cp "server/build/install/server/lib/*" dev.lagless.server.Main`.
+- The binary protocol also exists twice (`server/.../protocol/*Codec.java`, `client/src/net/codec.ts`),
+  checked against `shared/test-vectors/protocol.json` (regenerate the same way as movement).
 - Movement exists twice: `sim/.../Movement.java` and `client/src/sim/movement.ts`. Keep them a
   line-by-line translation (same operations, same order). Both are checked bit-for-bit against
   `shared/test-vectors/movement.json`; after an intentional movement change, regenerate with
@@ -92,11 +100,13 @@ cd client; npm test                   # Vitest: prediction/reconciliation + move
 
 - Stage 1: done. Stage 2: done on branch `stage-2-prediction`. Stage 3: done on branch
   `stage-3-interpolation` (from stage 2). Stage 4: done on branch `stage-4-lag-compensation`
-  (from stage 3). None merged into main or pushed. Waiting for Hayden's go-ahead for Stage 5.
+  (from stage 3). Stage 5: done on branch `stage-5-performance` (from stage 4). None merged into
+  main or pushed. Waiting for Hayden's go-ahead for Stage 6.
 - Input redundancy is in (end of Stage 4): each input message carries the last 3 commands
   again; `Session.takeNewCommands` drops repeats and rate-limits NEW commands only (per-message
   limiting would be a 4x speed hack).
-- Bots: `cd client; npm run bot -- N` (add `--shoot` for bots that fire back). Stopping a bot task can leave the `node scripts/bot.mjs`
+- Bots: `cd client; npm run bot -- N` (add `--shoot` for bots that fire back; `scripts/bot.ts`, run by
+  Node's built-in TypeScript support, sharing `codec.ts`). Stopping a bot task can leave the `node scripts/bot.ts`
   process running (same as the Gradle server); check for stale bots by PID before measuring,
   and pick the newest player id when several bots share a name.
 - Client dev hook: in dev builds `window.lagless` is the client instance (handy for measuring).
