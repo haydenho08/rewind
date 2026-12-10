@@ -31,6 +31,7 @@ public final class Main {
         int capacity = intEnv("LAGLESS_ROOM_CAPACITY", RoomManager.DEFAULT_CAPACITY);
 
         ServerMetrics metrics = new ServerMetrics();
+        ServerMetrics.startCpuSampler();
         GameLoopGroup group = new GameLoopGroup(gameThreads);
         RoomManager rooms = new RoomManager(group, metrics, capacity);
 

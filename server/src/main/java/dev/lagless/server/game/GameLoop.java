@@ -107,12 +107,19 @@ public final class GameLoop {
         inbox.add(event);
     }
 
-    /** Runs one tick and records how long it took. Called by this room's GameLoopGroup thread. */
+    /**
+     * Runs one tick and records how long it took. Called by this room's GameLoopGroup thread.
+     * The timed span covers EVERYTHING the room does per tick, stats included, so nothing slow
+     * can hide outside the measurement (see ServerMetrics.processCpuPercent for why).
+     */
     void runTick() {
         long start = System.nanoTime();
+        publishStatsIfDue(start);
         tick();
-        long end = System.nanoTime();
-        recordTickTime(end - start, end);
+        long tickNanos = System.nanoTime() - start;
+        ticksInWindow++;
+        tickNanosSum += tickNanos;
+        tickNanosMax = Math.max(tickNanosMax, tickNanos);
     }
 
     /** One simulation step. Package-private so tests can drive the loop without a thread. */
@@ -180,7 +187,8 @@ public final class GameLoop {
         boolean kill = world.applyHit(shooterId, victim.id());
         shotsThisTick.add(new ShotEvent(latest + 1, shooterId, cmd.seq(), shooter.x(), shooter.y(), x2, y2,
                 victim.id(), kill, rewindMs, seen.x(), seen.y(), victim.x(), victim.y()));
-        if (kill) log.info("Player {} eliminated player {}", shooterId, victim.id());
+        // debug, not info: console output is I/O on the game thread, and kills are frequent under load.
+        if (kill) log.debug("Room {}: player {} eliminated player {}", roomId, shooterId, victim.id());
     }
 
     private List<Hitscan.Target> presentTargets() {
@@ -279,13 +287,11 @@ public final class GameLoop {
         }
     }
 
-    private void recordTickTime(long tickNanos, long now) {
-        ticksInWindow++;
-        tickNanosSum += tickNanos;
-        tickNanosMax = Math.max(tickNanosMax, tickNanos);
+    /** Once a second: tick rate, tick times and bandwidth for the last window, to every player. */
+    private void publishStatsIfDue(long now) {
         long windowNanos = now - statsWindowStart;
         if (windowNanos >= 1_000_000_000L) {
-            if (!playerBySession.isEmpty()) {
+            if (!playerBySession.isEmpty() && ticksInWindow > 0) {
                 double tickRate = ticksInWindow * 1e9 / windowNanos;
                 byte[] stats = ServerMessages.stats(roomId, tickRate, tickNanosSum / 1e6 / ticksInWindow,
                         tickNanosMax / 1e6, playerBySession.size(), snapshotBytes * 1e9 / windowNanos,
