@@ -85,6 +85,11 @@ and acks never move backwards.
 - Rooms hold 32 players by default (`REWIND_ROOM_CAPACITY` overrides it, up to 1000; the load
   test uses 256). There are at most 64 rooms. A `join` that finds no seat gets `error: server
   full` (or `room full` if it asked for a room) and the connection closes.
+- When the server shuts down (for example during a deploy) it closes every game connection with
+  WebSocket close code **1012** ("Service Restart"). Clients reconnect automatically after any
+  close, with exponential backoff (1 s, 2 s, 4 s, ... capped at 10 s, ±25% random), and join
+  as a new player: a new session means a new player id, input seqs from 1 and new snapshot
+  baselines.
 
 ## Server → client
 

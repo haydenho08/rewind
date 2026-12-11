@@ -12,6 +12,8 @@ import dev.rewind.server.protocol.InputCodec;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.group.ChannelGroup;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
@@ -32,11 +34,14 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
 
     private final RoomManager rooms;
     private final ServerMetrics metrics;
+    /** Every open game connection, so shutdown can tell them all it's restarting. */
+    private final ChannelGroup clients;
     private Session session;
 
-    public GameSocketHandler(RoomManager rooms, ServerMetrics metrics) {
+    public GameSocketHandler(RoomManager rooms, ServerMetrics metrics, ChannelGroup clients) {
         this.rooms = rooms;
         this.metrics = metrics;
+        this.clients = clients;
     }
 
     @Override
@@ -118,7 +123,9 @@ public final class GameSocketHandler extends SimpleChannelInboundHandler<WebSock
 
     @Override
     public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
-        if (evt instanceof IdleStateEvent) {
+        if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
+            clients.add(ctx.channel());
+        } else if (evt instanceof IdleStateEvent) {
             log.info("Closing idle connection {}", session);
             ctx.close();
         } else {

@@ -64,6 +64,14 @@ class ServerEndToEndTest {
         private final ByteArrayOutputStream partialBinary = new ByteArrayOutputStream();
         private final TestFrames frames = new TestFrames();
         WebSocket ws;
+        /** The close code the server sent, once it closes the connection. */
+        final java.util.concurrent.CompletableFuture<Integer> closeCode = new java.util.concurrent.CompletableFuture<>();
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            closeCode.complete(statusCode);
+            return null;
+        }
 
         @Override
         public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
@@ -144,6 +152,16 @@ class ServerEndToEndTest {
         JsonNode me = snap.get("players").get(0);
         assertEquals(id, me.get("id").asInt());
         assertTrue(me.get("x").asDouble() > x0, "player moved right");
+    }
+
+    @Test
+    void shutdownTellsPlayersTheServerIsRestarting() throws Exception {
+        TestClient c = connect();
+        c.send("{\"t\":\"join\",\"name\":\"e2e\"}");
+        c.await(type("welcome"));
+        server.stop();
+        // 1012 "Service Restart": the client reconnects instead of showing a dead screen.
+        assertEquals(GameServer.CLOSE_SERVICE_RESTART, c.closeCode.get(5, TimeUnit.SECONDS));
     }
 
     @Test

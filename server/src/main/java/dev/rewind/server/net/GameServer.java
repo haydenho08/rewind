@@ -7,6 +7,10 @@ import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.group.ChannelGroup;
+import io.netty.channel.group.DefaultChannelGroup;
+import io.netty.handler.codec.http.websocketx.CloseWebSocketFrame;
+import io.netty.util.concurrent.GlobalEventExecutor;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.WriteBufferWaterMark;
@@ -32,6 +36,12 @@ import java.util.concurrent.TimeUnit;
  */
 public final class GameServer {
     public static final String WS_PATH = "/ws";
+    /**
+     * WebSocket close code "Service Restart" (RFC 6455 registry): sent to every player when the
+     * server shuts down, so clients say "server updating" and reconnect instead of showing an
+     * unexplained disconnect. On a rolling deploy the new instance is already up by then.
+     */
+    public static final int CLOSE_SERVICE_RESTART = 1012;
     /** Max WebSocket frame payload; client messages are tiny, so anything bigger is hostile. */
     static final int MAX_FRAME_BYTES = 1024;
     /** Disconnect clients that send nothing for this long (the client pings every second). */
@@ -43,6 +53,8 @@ public final class GameServer {
     private final EventLoopGroup boss = new NioEventLoopGroup(1);
     private final EventLoopGroup workers = new NioEventLoopGroup();
     private Channel serverChannel;
+    /** Open game connections (after the WebSocket handshake); closed channels drop out on their own. */
+    private final ChannelGroup clients = new DefaultChannelGroup("websockets", GlobalEventExecutor.INSTANCE);
 
     public GameServer(RoomManager rooms, ServerMetrics metrics) {
         this(rooms, metrics, StaticFiles.none());
@@ -79,15 +91,22 @@ public final class GameServer {
                                 .allowExtensions(false)
                                 .build()));
                         p.addLast(new HttpFallbackHandler(files));
-                        p.addLast(new GameSocketHandler(rooms, metrics));
+                        p.addLast(new GameSocketHandler(rooms, metrics, clients));
                     }
                 });
         serverChannel = b.bind(port).sync().channel();
         return ((InetSocketAddress) serverChannel.localAddress()).getPort();
     }
 
+    /**
+     * Graceful shutdown (also safe to call twice): stop accepting, tell every player we're
+     * restarting, give the close frames a moment to go out, then close everything.
+     */
     public void stop() {
         if (serverChannel != null) serverChannel.close().syncUninterruptibly();
+        clients.writeAndFlush(new CloseWebSocketFrame(CLOSE_SERVICE_RESTART, "server restarting"))
+                .awaitUninterruptibly(1, TimeUnit.SECONDS);
+        clients.close().awaitUninterruptibly(1, TimeUnit.SECONDS);
         workers.shutdownGracefully();
         boss.shutdownGracefully();
     }
