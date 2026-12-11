@@ -130,12 +130,23 @@ Now `Connection` reopens it:
   from 1, and there are no shared snapshot baselines, so the client resets its predictor,
   interpolation buffers and snapshot decoder.
 
-**The server says goodbye.** On shutdown (Render sends SIGTERM when it replaces the instance
-on a deploy) the server stops accepting, then sends every player a WebSocket close frame with
-code **1012, "Service Restart"**, before closing. The client shows "Server is restarting for
-an update" instead of a bare disconnect. Render starts the new instance before stopping the
-old one, so the reconnect lands on the new version within a second or two. Tested in
-`ServerEndToEndTest.shutdownTellsPlayersTheServerIsRestarting`.
+**The server says goodbye, when it gets the chance.** On shutdown the server stops accepting,
+then sends every player a WebSocket close frame with code **1012, "Service Restart"**, before
+closing, so the client can show "Server is restarting for an update" instead of a bare
+disconnect. Tested in `ServerEndToEndTest.shutdownTellsPlayersTheServerIsRestarting`.
+
+**What actually happens on Render (measured).** During a live deploy, with a recorder on the
+browser's WebSocket, the old connection died with close code **1006** (abnormal: no close frame
+at all) one second after Render marked the new instance live (02:43:20 live, 02:43:21 drop).
+Render's proxy cuts existing WebSocket connections when it switches traffic, before our
+server's goodbye can reach anyone. So on Render players see "Connection lost", and the client
+is back in the game about **2 s** later (02:43:21 drop, 02:43:23 playing again), on the new
+version, without a reload. The 1012 path still matters on hosts that let the server close its
+own connections (and for a plain `docker stop`), and it costs nothing.
+
+The lesson: the reconnect is what protects players, because it works however the connection
+dies. A goodbye message is a nicety you can't rely on: the network, a proxy or a crash can
+always end a connection without one.
 
 ## Interview questions this stage answers
 
@@ -146,9 +157,11 @@ old one, so the reconnect lands on the new version within a second or two. Teste
   vectors that both languages must match bit-for-bit, run in CI on every push.
 - **"How did you prevent path traversal in your static server?"** Don't resolve paths at all:
   preload a fixed set of files and look them up by exact key.
-- **"What happens to players when you deploy?"** The old server sends close code 1012, the
-  clients back off with jitter and reconnect to the new instance, and reset their per-session
-  state. Explain why the backoff has jitter, and why messages from the old socket are dropped.
+- **"What happens to players when you deploy?"** Their connection drops (on Render the proxy
+  cuts it with no close frame; elsewhere the server sends close code 1012), the clients back
+  off with jitter, reconnect to the new instance about 2 s later and reset their per-session
+  state. Explain why the backoff has jitter, why messages from the old socket are dropped, and
+  why you can't rely on a goodbye message.
 - **"What would you do with more time?"** Interest management (send each player only nearby
   players), UDP via WebTransport (no head-of-line blocking), profiling the ~90 ms tick spikes
   at 128+ players in one room, and regional servers.
