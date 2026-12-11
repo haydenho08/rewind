@@ -48,3 +48,12 @@ export function loadSettings(): NetcodeSettings {
 export function saveSettings(s: NetcodeSettings): void {
   localStorage.setItem(KEY, JSON.stringify(s));
 }
+
+/**
+ * Settings for normal play (no ?debug): every technique on, debug drawing off, and nothing
+ * read from storage, so a toggle left off in a debug session can't make the real game feel
+ * broken.
+ */
+export function playSettings(): NetcodeSettings {
+  return { ...DEFAULTS, showHitboxes: false };
+}

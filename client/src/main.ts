@@ -1,12 +1,12 @@
 import "./style.css";
-import { Connection } from "./net/connection";
+import { Connection, type CloseInfo } from "./net/connection";
 import type { PlayerSnap, ServerMsg, ShotSnap, StatsMsg, WelcomeMsg, WireCmd } from "./net/protocol";
 import { KeyboardInput, MouseInput } from "./input";
 import { Predictor } from "./prediction";
 import { TICK_MS, ServerClock } from "./interp/clock";
 import { EntityInterpolator, type InterpolationStats } from "./interp/interpolation";
 import { Renderer, type DrawnPlayer, type HitboxDebug, type Tracer } from "./render";
-import { loadSettings, saveSettings } from "./settings";
+import { loadSettings, playSettings, saveSettings } from "./settings";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -24,6 +24,14 @@ import {
 import { trace } from "./sim/hitscan";
 import { step, type Vec } from "./sim/movement";
 import { mountNetcodePanel, mountNetPanel, renderOverlay, renderScoreboard } from "./ui/debug";
+
+/**
+ * ?debug in the URL turns on the netcode lab: the stats overlay, the technique toggles, the
+ * network simulator and the hit-judgement drawing. Without it, it's just the game.
+ */
+const DEBUG = new URLSearchParams(location.search).has("debug");
+/** WebSocket close code the server sends when it shuts down for a deploy ("Service Restart"). */
+const CLOSE_SERVICE_RESTART = 1012;
 
 const TRACER_MS = 150;
 const HITBOX_MS = 1500;
@@ -54,7 +62,7 @@ class GameClient {
   private input = new KeyboardInput();
   private mouse: MouseInput;
   private renderer: Renderer;
-  private settings = loadSettings();
+  private settings = DEBUG ? loadSettings() : playSettings();
   private predictor = new Predictor(this.settings);
   private interp = new EntityInterpolator();
   private clock = new ServerClock();
@@ -79,7 +87,10 @@ class GameClient {
   private rttMs: number | null = null;
   private serverStats: StatsMsg | null = null;
   private lastError = "";
-  private status = "connecting…";
+  private status = "Connecting…";
+  /** While disconnected: why, and when Connection will try again (for a live countdown). */
+  private dropReason = "";
+  private retryAt: number | null = null;
   private frames = 0;
   private fps = 0;
 
@@ -112,18 +123,19 @@ class GameClient {
     this.renderer = new Renderer(document.querySelector<HTMLCanvasElement>("#game")!);
     this.mouse = new MouseInput(this.renderer.canvas, ARENA_WIDTH, ARENA_HEIGHT);
     this.conn = new Connection(Connection.defaultUrl());
-    mountNetcodePanel(document.querySelector("#netcode")!, this.settings, () => saveSettings(this.settings));
-    mountNetPanel(document.querySelector("#netsim")!, this.conn.sim);
+    if (DEBUG) {
+      mountNetcodePanel(document.querySelector("#netcode")!, this.settings, () => saveSettings(this.settings));
+      mountNetPanel(document.querySelector("#netsim")!, this.conn.sim);
+    }
 
     this.conn.onOpen = () => {
-      this.status = "joining…";
+      this.status = "Joining…";
+      this.retryAt = null;
       // ?room=3 in the URL joins a specific room (to play with friends); otherwise any room.
       const room = Number(new URLSearchParams(location.search).get("room"));
       this.conn.send(Number.isInteger(room) && room > 0 ? { t: "join", name: this.name, room } : { t: "join", name: this.name });
     };
-    this.conn.onClose = (reason) => {
-      this.status = `disconnected (${reason}). Reload to reconnect.`;
-    };
+    this.conn.onClose = (info) => this.onDisconnect(info);
     this.conn.onMessage = (m) => this.handle(m);
 
     // Input sampling at the tick rate: one command = one tick of held keys.
@@ -197,7 +209,7 @@ class GameClient {
       hitboxes: this.settings.showHitboxes ? this.hitboxes.map((h) => ({ ...h, age: (now - h.born) / HITBOX_MS })) : [],
       aim: me && this.alive && this.mouse.world ? { from: me, to: this.mouse.world } : null,
       hitMarker: now - this.lastHitAt < 400 ? (now - this.lastHitAt) / 400 : null,
-      banner: me && !this.alive ? `Eliminated by ${this.killedBy ?? "?"}. Respawning in ${remaining.toFixed(1)} s` : null,
+      banner: this.myId === null ? this.statusText : me && !this.alive ? `Eliminated by ${this.killedBy ?? "?"}. Respawning in ${remaining.toFixed(1)} s` : null,
     });
   }
 
@@ -210,7 +222,8 @@ class GameClient {
     switch (m.t) {
       case "welcome":
         this.myId = m.id;
-        this.status = "connected";
+        this.status = "Connected";
+        this.conn.markHealthy();
         checkConfig(m);
         break;
       case "snapshot": {
@@ -258,6 +271,52 @@ class GameClient {
         console.warn("server error:", m.msg);
         break;
     }
+  }
+
+  /**
+   * The socket dropped; Connection is already scheduling a reconnect. Say why on screen, and
+   * forget everything tied to the old server session: the next one gives us a new player id,
+   * new input seqs and new snapshot baselines.
+   */
+  private onDisconnect(info: CloseInfo): void {
+    if (info.code === CLOSE_SERVICE_RESTART) this.dropReason = "Server is restarting for an update.";
+    else if (this.lastError.endsWith(" full")) this.dropReason = `The ${this.lastError.replace(" full", "")} is full.`;
+    else this.dropReason = "Connection lost.";
+    this.retryAt = performance.now() + info.retryInMs;
+    this.lastError = "";
+    this.resetSession();
+  }
+
+  /** The status line, with a live countdown while we wait to reconnect. */
+  private get statusText(): string {
+    if (this.retryAt === null) return this.status;
+    const secs = Math.ceil((this.retryAt - performance.now()) / 1000);
+    return `${this.dropReason} Reconnecting${secs > 0 ? ` in ${secs} s` : ""}…`;
+  }
+
+  private resetSession(): void {
+    this.myId = null;
+    this.players = [];
+    this.myServerPos = null;
+    this.lastTick = -1;
+    this.seq = 0;
+    this.lastAck = 0;
+    this.recentCmds = [];
+    this.predictor = new Predictor(this.settings);
+    this.interp = new EntityInterpolator();
+    this.clock = new ServerClock();
+    this.renderTick = 0;
+    this.interpStatsPrev = { interpolated: 0, extrapolated: 0, held: 0, lateInserted: 0 };
+    this.cooldown = 0;
+    this.alive = true;
+    this.killedBy = null;
+    this.lastDrawnOthers = [];
+    this.tracers = [];
+    this.remoteShots = [];
+    this.hitboxes = [];
+    this.myShots.clear();
+    this.serverStats = null;
+    this.rttMs = null;
   }
 
   private sampleInput(): void {
@@ -350,6 +409,16 @@ class GameClient {
   }
 
   private updateOverlay(): void {
+    if (!DEBUG) {
+      // Normal play: just enough to know the connection is healthy.
+      const s = this.serverStats;
+      renderOverlay(document.querySelector("#overlay")!, [
+        ["Status", this.statusText],
+        ["Ping", this.rttMs === null ? "–" : `${Math.round(this.rttMs)} ms`],
+        ["Room", s ? `#${s.room}, ${s.players} playing` : "–"],
+      ]);
+      return;
+    }
     const acked = this.lastAck;
     const now = performance.now();
     this.snapshotSizes = this.snapshotSizes.filter((s) => s.t >= now - 1000);
@@ -365,7 +434,7 @@ class GameClient {
         ? "prediction + reconciliation"
         : "prediction only";
     const rows: [string, string][] = [
-      ["Status", this.status],
+      ["Status", this.statusText],
       ["Netcode", mode],
       ["Ping (RTT)", this.rttMs === null ? "–" : `${Math.round(this.rttMs)} ms`],
       ["Server tick rate", s ? `${s.tickRate.toFixed(1)} /s` : "–"],
@@ -447,6 +516,27 @@ function checkConfig(w: WelcomeMsg): void {
     w.respawnTicks === RESPAWN_TICKS &&
     w.positionScale === POSITION_SCALE;
   if (!ok) console.error("Client/server sim config mismatch", w);
+}
+
+// ---- Page chrome: normal game vs netcode lab ----
+function linkTo(debug: boolean): string {
+  const q = new URLSearchParams(location.search);
+  if (debug) q.set("debug", "");
+  else q.delete("debug");
+  const query = q.toString().replace(/=(&|$)/g, "$1"); // "?debug" rather than "?debug="
+  return query ? `?${query}` : location.pathname;
+}
+const about = document.querySelector<HTMLElement>("#about")!;
+const repo = `<a href="https://github.com/haydenho08/rewind" target="_blank" rel="noopener">how it works</a>`;
+if (DEBUG) {
+  about.innerHTML = `<h2>Netcode lab</h2><p>Switch techniques off and add lag to see what each one does.
+    <a href="${linkTo(false)}">Back to the game</a> · ${repo}</p>`;
+} else {
+  document.querySelector("#netcode")!.remove();
+  document.querySelector("#netsim")!.remove();
+  about.innerHTML = `<h2>About</h2><p>A multiplayer netcode demo: client-side prediction, entity
+    interpolation and lag compensation on an authoritative server.
+    <a href="${linkTo(true)}">Open the netcode lab</a> to see the numbers and switch them off, or read ${repo}.</p>`;
 }
 
 // ---- Join screen ----

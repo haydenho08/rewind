@@ -107,6 +107,36 @@ minute while it starts. Fine for a portfolio link; a paid instance (or Fly.io) a
 Other hosts that would run the same image: Fly.io (machines close to players, card
 required), Koyeb (free instance).
 
+## From demo to game
+
+Two changes so a visitor gets a game, not a lab:
+
+**The netcode lab is behind `?debug`.** Normal visitors see the arena, the scoreboard, a
+3-line status (connection, ping, room) and an About panel linking to the lab. Without
+`?debug` the client uses the default settings and **ignores stored ones**: someone who
+switched prediction off in the lab shouldn't later come back to a game that feels broken.
+
+**The client reconnects by itself.** A dropped socket used to mean "Reload to reconnect".
+Now `Connection` reopens it:
+
+- **Exponential backoff with jitter** (1, 2, 4, ... 10 s, ±25%). When a server restarts,
+  every client reconnects at once; spreading them out avoids a thundering herd. The backoff
+  only resets once the server *welcomes* us, so a "room full" refusal doesn't loop every second.
+- **Socket generations.** The network simulator may still hold delayed messages from the dead
+  socket. Each socket gets a generation number, and anything from an older one is dropped,
+  so an old snapshot can never be applied to the new session. (Checked by reconnecting at
+  150 ms simulated lag: 0 prediction corrections, 0 undecodable snapshots afterwards.)
+- **A fresh session.** The new server session gives a new player id, input seqs restart
+  from 1, and there are no shared snapshot baselines, so the client resets its predictor,
+  interpolation buffers and snapshot decoder.
+
+**The server says goodbye.** On shutdown (Render sends SIGTERM when it replaces the instance
+on a deploy) the server stops accepting, then sends every player a WebSocket close frame with
+code **1012, "Service Restart"**, before closing. The client shows "Server is restarting for
+an update" instead of a bare disconnect. Render starts the new instance before stopping the
+old one, so the reconnect lands on the new version within a second or two. Tested in
+`ServerEndToEndTest.shutdownTellsPlayersTheServerIsRestarting`.
+
 ## Interview questions this stage answers
 
 - **"How do you deploy it?"** One Docker image; the server serves the client, so it's one
@@ -116,6 +146,9 @@ required), Koyeb (free instance).
   vectors that both languages must match bit-for-bit, run in CI on every push.
 - **"How did you prevent path traversal in your static server?"** Don't resolve paths at all:
   preload a fixed set of files and look them up by exact key.
+- **"What happens to players when you deploy?"** The old server sends close code 1012, the
+  clients back off with jitter and reconnect to the new instance, and reset their per-session
+  state. Explain why the backoff has jitter, and why messages from the old socket are dropped.
 - **"What would you do with more time?"** Interest management (send each player only nearby
   players), UDP via WebTransport (no head-of-line blocking), profiling the ~90 ms tick spikes
   at 128+ players in one room, and regional servers.

@@ -111,6 +111,8 @@ cd client; npm test                   # Vitest: prediction/reconciliation + move
   Node's built-in TypeScript support, sharing `codec.ts`). Stopping a bot task can leave the `node scripts/bot.ts`
   process running (same as the Gradle server); check for stale bots by PID before measuring,
   and pick the newest player id when several bots share a name.
+- Normal visitors get the game only; `?debug` shows the netcode lab (overlay, toggles, netsim) and
+  is the only mode that reads/writes stored settings. Use `?debug` when measuring.
 - Client dev hook: in dev builds `window.rewind` is the client instance (handy for measuring).
   When the session isn't on screen the browser pane is a background page: rAF stalls but timers
   run, so drive `rewind.drawFrame(performance.now())` from a 60 Hz setInterval to measure.

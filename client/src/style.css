@@ -49,6 +49,9 @@ aside {
   border-radius: 8px;
   padding: 12px;
 }
+.panel:empty { display: none; }
+.panel p { margin: 0; line-height: 1.45; color: #aab4c3; }
+.panel a { color: #8ab4ff; }
 .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #8b96a8; }
 
 #overlay { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }

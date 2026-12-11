@@ -127,9 +127,10 @@ Requirements: JDK 21, Node 24.
 cd client; npm install; npm run dev
 ```
 
-Open http://localhost:5173. Use the **Network simulator** panel to add latency, jitter and
-packet loss, and the **Netcode** panel to switch each technique on and off live. `?room=3` in
-the URL joins a specific room. For opponents, run bots (add `--shoot` to have them fire back):
+Open http://localhost:5173 to play. Open http://localhost:5173/?debug for the **netcode lab**: a
+live stats overlay, a **Network simulator** panel to add latency, jitter and packet loss, and a
+**Netcode** panel to switch each technique on and off. (The live demo has the same `?debug`
+view.) `?room=3` in the URL joins a specific room. For opponents, run bots (add `--shoot` to have them fire back):
 
 ```powershell
 cd client; npm run bot -- 2
