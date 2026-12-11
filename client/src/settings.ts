@@ -18,7 +18,7 @@ export type NetcodeSettings = PredictionSettings & {
   showHitboxes: boolean;
 };
 
-const KEY = "lagless.netcode";
+const KEY = "rewind.netcode";
 const DEFAULTS: NetcodeSettings = {
   prediction: true,
   reconciliation: true,

@@ -1,7 +1,7 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, Keys, PLAYER_RADIUS, PLAYER_SPEED, POSITION_SCALE } from "./config";
 
 /**
- * TypeScript port of sim/src/main/java/dev/lagless/sim/Movement.java.
+ * TypeScript port of sim/src/main/java/dev/rewind/sim/Movement.java.
  *
  * It must stay a line-by-line translation: same operations, in the same order, on IEEE-754
  * doubles (JavaScript numbers are doubles, like Java's `double`). Then both languages produce

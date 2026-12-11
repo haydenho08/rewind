@@ -452,13 +452,13 @@ function checkConfig(w: WelcomeMsg): void {
 // ---- Join screen ----
 const form = document.querySelector<HTMLFormElement>("#join")!;
 const nameInput = document.querySelector<HTMLInputElement>("#name")!;
-nameInput.value = localStorage.getItem("lagless.name") ?? `Player${Math.floor(Math.random() * 900 + 100)}`;
+nameInput.value = localStorage.getItem("rewind.name") ?? `Player${Math.floor(Math.random() * 900 + 100)}`;
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   const name = nameInput.value.trim();
-  localStorage.setItem("lagless.name", name);
+  localStorage.setItem("rewind.name", name);
   form.remove();
   const client = new GameClient(name);
   // Dev-only handle for poking at the client from the browser console (stripped in builds).
-  if (import.meta.env.DEV) (window as unknown as { lagless: GameClient }).lagless = client;
+  if (import.meta.env.DEV) (window as unknown as { rewind: GameClient }).rewind = client;
 });

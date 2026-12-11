@@ -1,11 +1,14 @@
-# LagLess
+# Rewind
 
-[![CI](https://github.com/haydenho08/lagless/actions/workflows/ci.yml/badge.svg)](https://github.com/haydenho08/lagless/actions/workflows/ci.yml)
+[![CI](https://github.com/haydenho08/rewind/actions/workflows/ci.yml/badge.svg)](https://github.com/haydenho08/rewind/actions/workflows/ci.yml)
 
 A real-time multiplayer browser arena (top-down 2D, move and shoot) built to show **netcode**:
 an authoritative Java/Netty server, client-side prediction, server reconciliation, entity
 interpolation and lag compensation, over a binary delta-compressed protocol, load-tested
 with measured numbers. The game stays simple on purpose; the networking is the project.
+
+The name comes from lag compensation: when you fire, the server **rewinds** the other
+players to where they were on your screen, then checks the hit.
 
 **Live demo:** [lagless.onrender.com](https://lagless.onrender.com) (free tier: the first visit after a quiet spell takes about a minute to wake the server) · **Stack:** Java 21, Netty, TypeScript, HTML Canvas, Vite,
 JUnit 5, Vitest, GitHub Actions, Docker
@@ -135,11 +138,11 @@ cd client; npm run bot -- 2
 **One container** (the server also serves the built client):
 
 ```powershell
-docker build -t lagless .
+docker build -t rewind .
 ```
 
 ```powershell
-docker run -p 8080:8080 lagless
+docker run -p 8080:8080 rewind
 ```
 
 **Tests** (also run by CI on every push):
@@ -155,7 +158,7 @@ cd client; npm test
 **Load test** (the server must allow big rooms):
 
 ```powershell
-$env:LAGLESS_ROOM_CAPACITY=256; .\gradlew.bat :server:run
+$env:REWIND_ROOM_CAPACITY=256; .\gradlew.bat :server:run
 ```
 
 ```powershell

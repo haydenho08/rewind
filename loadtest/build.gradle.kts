@@ -10,7 +10,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("dev.lagless.loadtest.LoadTest")
+    mainClass.set("dev.rewind.loadtest.LoadTest")
 }
 
 tasks.named<JavaExec>("run") {

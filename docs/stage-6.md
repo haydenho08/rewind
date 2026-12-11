@@ -45,8 +45,8 @@ Three stages, so the final image has no compiler, no Node and no source code:
    non-root user. `-XX:MaxRAMPercentage=75` sizes the heap from the container's memory limit,
    since cheap hosts give 256–512 MB.
 
-The server reads `PORT` (hosts set it), `LAGLESS_STATIC_DIR` (set in the image),
-`LAGLESS_GAME_THREADS` and `LAGLESS_ROOM_CAPACITY`. On a 1-CPU host it runs one game thread,
+The server reads `PORT` (hosts set it), `REWIND_STATIC_DIR` (set in the image),
+`REWIND_GAME_THREADS` and `REWIND_ROOM_CAPACITY`. On a 1-CPU host it runs one game thread,
 which handles several rooms of 32 (each costs about 1 ms of a 33 ms tick).
 
 One fix along the way: `gradlew` was stored in git without its executable bit (the repo was
@@ -96,7 +96,7 @@ so the deployment is in version control like everything else:
 - **Health check** at `/health`: Render only switches traffic to a new deploy once it answers,
   so a broken build never replaces a working one.
 - **Region Ohio**: the closest to Toronto. For a game, the server's location *is* latency.
-- **One game thread** (`LAGLESS_GAME_THREADS=1`): the free instance has a fraction of a CPU.
+- **One game thread** (`REWIND_GAME_THREADS=1`): the free instance has a fraction of a CPU.
 - **Auto-deploy on push to `main`**, after CI's checks on the same commit.
 
 Render terminates TLS, so the page is `https://` and the client automatically connects with

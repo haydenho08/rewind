@@ -24,7 +24,7 @@ const evaluate = async (expression) => {
 };
 await call("Page.reload", {}); // fresh page: the previous run's player leaves
 await new Promise((r) => setTimeout(r, 3000));
-console.log(await evaluate(`document.querySelector('#name').value='you'; document.querySelector('#join').requestSubmit(); new Promise(r=>setTimeout(()=>r(window.lagless.status + ' players=' + window.lagless.players.length), 2000))`));
+console.log(await evaluate(`document.querySelector('#name').value='you'; document.querySelector('#join').requestSubmit(); new Promise(r=>setTimeout(()=>r(window.rewind.status + ' players=' + window.rewind.players.length), 2000))`));
 await evaluate(readFileSync(new URL("./recorder.js", import.meta.url), "utf8"));
 const runs = [
   ["a_naive", "Naive (server only)", { prediction: false, reconciliation: false, interpolation: false }],
@@ -32,5 +32,5 @@ const runs = [
   ["c_interpolated", "+ Entity interpolation", { prediction: true, reconciliation: true, interpolation: true }],
 ];
 for (const [run, label, s] of runs) console.log(JSON.stringify(await evaluate(`window.__record(${JSON.stringify(run)}, ${JSON.stringify(label)}, ${JSON.stringify(s)})`)));
-console.log(await evaluate(`JSON.stringify({me: window.lagless.players.find(p => p.id === window.lagless.myId), corrections: window.lagless.predictor.corrections})`));
+console.log(await evaluate(`JSON.stringify({me: window.rewind.players.find(p => p.id === window.rewind.myId), corrections: window.rewind.predictor.corrections})`));
 ws.close();

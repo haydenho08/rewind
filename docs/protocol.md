@@ -1,4 +1,4 @@
-# LagLess wire protocol
+# Rewind wire protocol
 
 Transport: WebSocket at `/ws`. Two kinds of frames (Stage 5):
 
@@ -82,7 +82,7 @@ and acks never move backwards.
 - Each malformed or disallowed message gets an `error` reply. The 5th one closes the
   connection.
 - A connection that sends nothing for 15 s is closed. The client pings every 500 ms.
-- Rooms hold 32 players by default (`LAGLESS_ROOM_CAPACITY` overrides it, up to 1000; the load
+- Rooms hold 32 players by default (`REWIND_ROOM_CAPACITY` overrides it, up to 1000; the load
   test uses 256). There are at most 64 rooms. A `join` that finds no seat gets `error: server
   full` (or `room full` if it asked for a room) and the connection closes.
 

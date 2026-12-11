@@ -1,6 +1,6 @@
-// Runs inside the LagLess dev page. Defines window.__record(run, label, settings).
+// Runs inside the Rewind dev page. Defines window.__record(run, label, settings).
 (() => {
-  const L = window.lagless;
+  const L = window.rewind;
   L.conn.sim.set({ latencyMs: 150, jitterMs: 10, lossPct: 0 });
   const W = 420, H = 280, BAR = 30;
   const out = document.createElement('canvas'); out.width = W; out.height = H + BAR;

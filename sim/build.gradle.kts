@@ -8,5 +8,5 @@ dependencies {
 
 tasks.test {
     // Shared with the TypeScript client tests, so both languages check the same numbers.
-    systemProperty("lagless.vectorsDir", rootProject.file("shared/test-vectors").absolutePath)
+    systemProperty("rewind.vectorsDir", rootProject.file("shared/test-vectors").absolutePath)
 }

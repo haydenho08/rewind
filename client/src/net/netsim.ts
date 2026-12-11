@@ -23,7 +23,7 @@ export const PRESETS: Record<string, NetConditions> = {
   "Bad Wi-Fi": { latencyMs: 250, jitterMs: 60, lossPct: 5 },
 };
 
-const STORAGE_KEY = "lagless.netsim";
+const STORAGE_KEY = "rewind.netsim";
 
 export class NetworkSimulator {
   conditions: NetConditions;

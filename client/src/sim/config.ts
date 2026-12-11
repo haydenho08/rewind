@@ -1,4 +1,4 @@
-// Mirrors server sim/src/main/java/dev/lagless/sim/SimConfig.java and Keys.java.
+// Mirrors server sim/src/main/java/dev/rewind/sim/SimConfig.java and Keys.java.
 // The server also sends these values in its "welcome" message; the client checks they match.
 
 export const TICK_RATE = 30;

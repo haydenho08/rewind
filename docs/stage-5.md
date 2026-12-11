@@ -256,7 +256,7 @@ microbenchmark that confirmed it before changing anything.
 1. `?room=2` in two browser windows, `?room=3` in a third: separate worlds.
 2. Debug panel: "Snapshot size" and "Bandwidth in / out", with the bots walking. Then the
    **Bad Wi-Fi** preset: deltas stay decodable, "Undecodable deltas" stays 0.
-3. `.\loadtest\run-scenarios.ps1` with the server running with `LAGLESS_ROOM_CAPACITY=256`.
+3. `.\loadtest\run-scenarios.ps1` with the server running with `REWIND_ROOM_CAPACITY=256`.
 
 ## Known simplifications
 

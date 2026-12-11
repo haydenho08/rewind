@@ -19,9 +19,9 @@ dependencies {
 
 tasks.test {
     // Shared cross-language test vectors (the TypeScript client checks the same files).
-    systemProperty("lagless.vectorsDir", rootProject.file("shared/test-vectors").absolutePath)
+    systemProperty("rewind.vectorsDir", rootProject.file("shared/test-vectors").absolutePath)
 }
 
 application {
-    mainClass.set("dev.lagless.server.Main")
+    mainClass.set("dev.rewind.server.Main")
 }

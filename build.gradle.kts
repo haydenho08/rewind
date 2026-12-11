@@ -2,7 +2,7 @@
 subprojects {
     apply(plugin = "java")
 
-    group = "dev.lagless"
+    group = "dev.rewind"
     version = "0.1.0"
 
     repositories {

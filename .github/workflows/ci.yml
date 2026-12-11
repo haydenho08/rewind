@@ -63,4 +63,4 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t lagless .
+      - run: docker build -t rewind .

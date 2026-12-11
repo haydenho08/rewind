@@ -35,7 +35,7 @@
 ## Concepts, and the interview questions they answer
 
 ### 1. Authoritative server: "Why not let clients send their positions?"
-If a client says "I'm at (500, 300)", a cheater can say "I'm next to the flag". In LagLess
+If a client says "I'm at (500, 300)", a cheater can say "I'm next to the flag". In Rewind
 clients send only **intent** (which keys are held). The server runs the rules and decides
 where everyone is. Gambetta: *"the server is the only one with authority."* The cost is that
 the client must wait a round trip to see the result of its own input. Stages 2–3 hide that
@@ -135,7 +135,7 @@ statement for Stage 5.
 2. Click **Typical (150 ms)** and tap a key. Watch "Inputs not yet acked" climb to about 6:
    that's how many inputs are "in flight", about 200 ms at 30 inputs/s.
 3. Click **Bad Wi-Fi** and watch the stale-snapshot and dropped counters.
-4. In the browser console: `lagless.conn.send({t:"input", seq:1, keys:999})`. The server
+4. In the browser console: `rewind.conn.send({t:"input", seq:1, keys:999})`. The server
    replies with an error. Do it five times and you get disconnected.
 
 ## Known simplifications (on purpose)

@@ -1,6 +1,6 @@
 # One container: the Java game server, which also serves the built browser client.
-# Build:  docker build -t lagless .
-# Run:    docker run -p 8080:8080 lagless      -> http://localhost:8080
+# Build:  docker build -t rewind .
+# Run:    docker run -p 8080:8080 rewind      -> http://localhost:8080
 #
 # Three stages so the final image has only a JRE and the built files (no JDK, Node or sources).
 
@@ -26,13 +26,13 @@ RUN ./gradlew :server:installDist --no-daemon
 
 # 3. Runtime: a small JRE image, running as a non-root user.
 FROM eclipse-temurin:21-jre-alpine
-RUN addgroup -S lagless && adduser -S lagless -G lagless
+RUN addgroup -S rewind && adduser -S rewind -G rewind
 WORKDIR /app
 COPY --from=server /src/server/build/install/server/lib/ /app/lib/
 COPY --from=client /src/client/dist/ /app/client/
 ENV PORT=8080 \
-    LAGLESS_STATIC_DIR=/app/client
-USER lagless
+    REWIND_STATIC_DIR=/app/client
+USER rewind
 EXPOSE 8080
 # MaxRAMPercentage: size the heap from the container's memory limit (small hosts have 256-512 MB).
-CMD ["java", "-XX:MaxRAMPercentage=75", "-cp", "/app/lib/*", "dev.lagless.server.Main"]
+CMD ["java", "-XX:MaxRAMPercentage=75", "-cp", "/app/lib/*", "dev.rewind.server.Main"]

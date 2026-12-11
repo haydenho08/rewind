@@ -1,7 +1,7 @@
 # Runs the Stage 5 load-test scenarios against a server that is already running with big
 # rooms, and collects one CSV row per scenario:
 #
-#   $env:LAGLESS_ROOM_CAPACITY=256; java -cp "server/build/install/server/lib/*" dev.lagless.server.Main
+#   $env:REWIND_ROOM_CAPACITY=256; java -cp "server/build/install/server/lib/*" dev.rewind.server.Main
 #   .\gradlew.bat :server:installDist :loadtest:installDist
 #   .\loadtest\run-scenarios.ps1            # writes loadtest\results.csv
 #
@@ -25,7 +25,7 @@ $header = "bots,rooms,shoot,ack,inBytesPerBot,outBytesPerBot,snapshotsPerBot,avg
 $rows = @($header)
 foreach ($s in $scenarios) {
     Write-Host "== $s"
-    $out = & java -cp $cp dev.lagless.loadtest.LoadTest --url $Url --seconds $Seconds ($s -split " ")
+    $out = & java -cp $cp dev.rewind.loadtest.LoadTest --url $Url --seconds $Seconds ($s -split " ")
     $out | Where-Object { $_ -notlike "RESULT,*" } | Write-Host
     $rows += ($out | Where-Object { $_ -like "RESULT,*" }) -replace "^RESULT,", ""
     Start-Sleep -Seconds 2   # let the server notice the disconnects

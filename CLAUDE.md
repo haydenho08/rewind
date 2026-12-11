@@ -1,6 +1,6 @@
-# LagLess — project memory
+# Rewind — project memory
 
-LagLess is a real-time multiplayer browser game (top-down 2D arena: move + shoot) built by
+Rewind is a real-time multiplayer browser game (top-down 2D arena: move + shoot) built by
 Hayden Ho (first-year Software Engineering, York University) as a resume project for
 Summer 2027 SWE internships. **The game stays simple; the point is the netcode**: an
 authoritative Java server with client-side prediction, server reconciliation, entity
@@ -81,28 +81,28 @@ docs/     protocol.md, stage-N.md teaching walkthroughs
 .\gradlew.bat build              # compile + run all Java tests
 .\gradlew.bat :server:run        # start server on :8080 (PORT env var overrides)
 cd client; npm install; npm run dev   # client on http://localhost:5173 (proxies /ws)
-docker build -t lagless .             # one image: server + built client (LAGLESS_STATIC_DIR)
+docker build -t rewind .             # one image: server + built client (REWIND_STATIC_DIR)
 cd client; npm test                   # Vitest: prediction/reconciliation + movement/protocol vectors
 .\gradlew.bat :server:installDist :loadtest:installDist   # runnable jars for load testing
 .\loadtest\run-scenarios.ps1         # load test scenarios -> loadtest\results.csv (server must run)
 ```
 
-- Server env vars: `PORT`, `LAGLESS_GAME_THREADS` (default cores/2), `LAGLESS_ROOM_CAPACITY`
+- Server env vars: `PORT`, `REWIND_GAME_THREADS` (default cores/2), `REWIND_ROOM_CAPACITY`
   (default 32; load tests use 256). For load tests run the server as a plain JVM:
-  `$env:LAGLESS_ROOM_CAPACITY=256; java -cp "server/build/install/server/lib/*" dev.lagless.server.Main`.
+  `$env:REWIND_ROOM_CAPACITY=256; java -cp "server/build/install/server/lib/*" dev.rewind.server.Main`.
 - The binary protocol also exists twice (`server/.../protocol/*Codec.java`, `client/src/net/codec.ts`),
   checked against `shared/test-vectors/protocol.json` (regenerate the same way as movement).
 - Movement exists twice: `sim/.../Movement.java` and `client/src/sim/movement.ts`. Keep them a
   line-by-line translation (same operations, same order). Both are checked bit-for-bit against
   `shared/test-vectors/movement.json`; after an intentional movement change, regenerate with
-  `$env:LAGLESS_REGENERATE_VECTORS=1; .\gradlew.bat :sim:test` and commit the new file.
+  `$env:REWIND_REGENERATE_VECTORS=1; .\gradlew.bat :sim:test` and commit the new file.
 
 ## Status
 
 - Stage 1: done. Stage 2: done on branch `stage-2-prediction`. Stage 3: done on branch
   `stage-3-interpolation` (from stage 2). Stage 4: done on branch `stage-4-lag-compensation`
   (from stage 3). Stage 5: done on branch `stage-5-performance` (from stage 4). Stage 6: done. All stages are on `main`, pushed to
-  https://github.com/haydenho08/lagless (public; CI green). Live demo on Render's free plan at
+  https://github.com/haydenho08/rewind (public; CI green). Live demo on Render's free plan at
   https://lagless.onrender.com, deployed from `render.yaml` on every push to `main`.
 - Input redundancy is in (end of Stage 4): each input message carries the last 3 commands
   again; `Session.takeNewCommands` drops repeats and rate-limits NEW commands only (per-message
@@ -111,8 +111,8 @@ cd client; npm test                   # Vitest: prediction/reconciliation + move
   Node's built-in TypeScript support, sharing `codec.ts`). Stopping a bot task can leave the `node scripts/bot.ts`
   process running (same as the Gradle server); check for stale bots by PID before measuring,
   and pick the newest player id when several bots share a name.
-- Client dev hook: in dev builds `window.lagless` is the client instance (handy for measuring).
+- Client dev hook: in dev builds `window.rewind` is the client instance (handy for measuring).
   When the session isn't on screen the browser pane is a background page: rAF stalls but timers
-  run, so drive `lagless.drawFrame(performance.now())` from a 60 Hz setInterval to measure.
+  run, so drive `rewind.drawFrame(performance.now())` from a 60 Hz setInterval to measure.
 - Stopping the dev server: `gradlew :server:run` forks a JVM from the Gradle daemon, so stop it by
-  the PID listening on :8080 (main class `dev.lagless.server.Main`), never by killing all java.exe.
+  the PID listening on :8080 (main class `dev.rewind.server.Main`), never by killing all java.exe.
