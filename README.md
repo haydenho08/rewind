@@ -7,7 +7,7 @@ an authoritative Java/Netty server, client-side prediction, server reconciliatio
 interpolation and lag compensation, over a binary delta-compressed protocol, load-tested
 with measured numbers. The game stays simple on purpose; the networking is the project.
 
-**Live demo:** _coming soon_ · **Stack:** Java 21, Netty, TypeScript, HTML Canvas, Vite,
+**Live demo:** [lagless.onrender.com](https://lagless.onrender.com) (free tier: the first visit after a quiet spell takes about a minute to wake the server) · **Stack:** Java 21, Netty, TypeScript, HTML Canvas, Vite,
 JUnit 5, Vitest, GitHub Actions, Docker
 
 ![The same 6 seconds of input at 150 ms round-trip time: naive, with prediction, and with interpolation](docs/media/netcode-150ms.gif)
